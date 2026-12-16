@@ -1,0 +1,10 @@
+{
+  "name": "memento-mori",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/",
+    "e2e": "node tests/e2e.mjs",
+    "validate": "node scripts/validate-quotes.mjs"
+  }
+}
