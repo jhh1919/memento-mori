@@ -1,3 +1,8 @@
 .superpowers/
 node_modules/
 test-results/
+widget/*.svg
+widget/index.html
+widget/preview.json
+widget/start.js
+widget/*.png
