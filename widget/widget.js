@@ -134,7 +134,7 @@ widget = {
     const fs = ctx.fontScale, ems = [...q[0]].reduce((w, c) => w + (c === " " ? 0.3 : /[.,?!]/.test(c) ? 0.4 : c > "\u2E7F" ? 1.02 : 0.6), 0);
     const fit = (rw, rh, most) => [most, 15, 13, 11].filter(s => s <= most).find(s => { const cpl = rw / (s * fs), lines = Math.ceil(ems / Math.max(1, cpl - 2.5)) ; return lines <= 9 && lines * s * 1.4 * fs + 6 + 13 * 1.3 * fs * (rw / (13 * fs) < [...q[1]].length + 2 ? 2 : 1) <= rh - 6; });
     const quote = (m, size) => size ? Column(m.clickable(openUrl(APP)), { verticalArrangement: Arrangement.spacedBy(6, Alignment.Bottom) },
-      say(q[0], size, Normal, K.ink, M, { fontFamily: FontFamily.Serif, lineHeight: size * 1.4, maxLines: 9 }), say("— " + q[1], 13, Normal, K.soft, M, { maxLines: 2 })) : Spacer(m);
+      say(q[0], size, Normal, K.ink, M, { lineHeight: size * 1.4, maxLines: 9 }), say("— " + q[1], 13, Normal, K.soft, M, { maxLines: 2 })) : Spacer(m);
 
     const root = content => Surface({ color: K.ground, contentColor: K.ink }, content);
     const pad = M.fillMaxSize().padding({ horizontal: E, top: E - 8, bottom: E });

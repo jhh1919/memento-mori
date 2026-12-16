@@ -1,3 +1,9 @@
+/* 글꼴: Pretendard(무료, SIL OFL 1.1, fonts/OFL.txt). 굵기 4가지만 싣는다. */
+@font-face { font-family: "Pretendard"; font-weight: 200; font-style: normal; font-display: swap; src: url("../fonts/Pretendard-ExtraLight.subset.woff2") format("woff2"); }
+@font-face { font-family: "Pretendard"; font-weight: 300; font-style: normal; font-display: swap; src: url("../fonts/Pretendard-Light.subset.woff2") format("woff2"); }
+@font-face { font-family: "Pretendard"; font-weight: 400; font-style: normal; font-display: swap; src: url("../fonts/Pretendard-Regular.subset.woff2") format("woff2"); }
+@font-face { font-family: "Pretendard"; font-weight: 600; font-style: normal; font-display: swap; src: url("../fonts/Pretendard-SemiBold.subset.woff2") format("woff2"); }
+
 /* 흑백 4단계만 쓴다. 다른 색은 넣지 않는다. */
 :root {
   --black: #000;
@@ -5,8 +11,8 @@
   --gray: #8a8a8a;
   --line: #3a3a3a;
   --fill: #1a1a1a;
-  --sans: system-ui, -apple-system, "Noto Sans KR", "Noto Sans CJK KR", "Apple SD Gothic Neo", sans-serif;
-  --serif: "Noto Serif KR", "Noto Serif CJK KR", "Source Han Serif K", "AppleMyungjo", "Nanum Myeongjo", serif;
+  --sans: "Pretendard", system-ui, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  --serif: var(--sans);
   color-scheme: dark;
 }
 
@@ -118,7 +124,7 @@ body { overflow-x: hidden; }
 .days dd { margin: 0.15rem 0 0; font-variant-numeric: tabular-nums; font-size: 1.0625rem; }
 
 .quote { margin: 0 0 2.5rem; padding: 1.75rem 0; border-top: 1px solid var(--fill); border-bottom: 1px solid var(--fill); }
-.quote p { font: 400 1.1875rem/1.85 var(--serif); margin: 0 0 1rem; }
+.quote p { font: 400 1.1875rem/1.7 var(--serif); margin: 0 0 1rem; }
 .quote footer { color: var(--gray); font-size: 0.8125rem; line-height: 1.6; }
 .quote a { text-decoration-color: var(--line); }
 

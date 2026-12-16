@@ -160,6 +160,17 @@ try {
     await page.click('#settings [data-go=main]');
   });
 
+  await step('글꼴은 Pretendard 하나로, 인터넷 없이도 불러온다', async () => {
+    for (const sel of ['body', '.title', '.quote p', '#countdown']) {
+      const fam = await page.$eval(sel, e => getComputedStyle(e).fontFamily).catch(() => null);
+      if (fam !== null) assert.match(fam, /^"?Pretendard/, sel + ': ' + fam);
+    }
+    const loaded = await page.evaluate(async () => { await document.fonts.ready; await Promise.all(['200', '300', '400', '600'].map(w => document.fonts.load(w + ' 16px Pretendard', '가'))); return ['200', '300', '400', '600'].map(w => document.fonts.check(w + ' 16px Pretendard', '가')); });
+    assert.deepEqual(loaded, [true, true, true, true]);
+    const files = await page.evaluate(async () => (await caches.keys()).length ? (await Promise.all((await caches.keys()).map(async k => (await (await caches.open(k)).keys()).map(r => r.url)))).flat().filter(u => u.includes('fonts/')).length : 0);
+    assert.equal(files, 4, '오프라인용 글꼴 캐시');
+  });
+
   await step('자정이 지나면 오늘의 생각 칸이 새 날로 비워진다', async () => {
     const c2 = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul', locale: 'ko-KR', serviceWorkers: 'block' });
     const p2 = await c2.newPage();

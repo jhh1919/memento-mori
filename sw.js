@@ -1,10 +1,11 @@
 // 오프라인 캐시. 앱 파일은 캐시 우선, 명언 목록은 네트워크 우선(새 명언이 바로 반영되도록).
 // 앱 파일을 바꿔 올릴 때는 VERSION을 올린다.
-const VERSION = 'mm-v3';
+const VERSION = 'mm-v4';
 const APP_FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/time.js', 'js/survey.js', 'js/store.js', 'js/quotes.js', 'js/lifetable.js',
   'data/lifetable-2025.js', 'data/survey-factors.js', 'data/quotes.json',
+  'fonts/Pretendard-ExtraLight.subset.woff2', 'fonts/Pretendard-Light.subset.woff2', 'fonts/Pretendard-Regular.subset.woff2', 'fonts/Pretendard-SemiBold.subset.woff2',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
