@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="description" content="남은 시간을 매일 확인하는 개인용 앱">
+<title>Memento Mori</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<main>
+
+<!-- 처음 설정 / 프로필 수정 -->
+<section id="setup" hidden>
+  <h1 class="title" translate="no">Memento mori</h1>
+  <p class="lead">남은 시간을 계산하려면 세 가지가 필요합니다.</p>
+  <form id="setup-form" novalidate>
+    <label class="field">이름 또는 별명
+      <input name="name" autocomplete="nickname" maxlength="20" required>
+    </label>
+    <label class="field">생년월일
+      <input name="birthDate" type="date" required min="1900-01-01">
+    </label>
+    <label class="field">태어난 시각 <span class="hint">모르면 비워 두세요</span>
+      <input name="birthTime" type="time">
+    </label>
+    <fieldset class="field">
+      <legend>성별 <span class="hint">통계 기준값이 달라집니다</span></legend>
+      <div class="choices row">
+        <label><input type="radio" name="sex" value="M" required> 남성</label>
+        <label><input type="radio" name="sex" value="F"> 여성</label>
+        <label><input type="radio" name="sex" value="X"> 선택 안 함</label>
+      </div>
+    </fieldset>
+    <fieldset class="field">
+      <legend>기대수명 정하기</legend>
+      <div class="choices">
+        <label><input type="radio" name="method" value="survey" checked> 질문 5개로 측정하기</label>
+        <label><input type="radio" name="method" value="manual"> 직접 정하기</label>
+      </div>
+      <label class="field inline" id="manual-years" hidden>
+        <input name="years" type="number" inputmode="numeric" min="1" max="130" value="80"> 세까지 산다
+      </label>
+    </fieldset>
+    <p class="error" id="setup-error" role="alert"></p>
+    <button class="primary" type="submit">다음</button>
+  </form>
+</section>
+
+<!-- 기대수명 설문 -->
+<section id="survey" hidden>
+  <p class="step" id="survey-step"></p>
+  <h2 class="question" id="survey-question"></h2>
+  <div id="survey-body"></div>
+  <button class="text" type="button" id="survey-back">이전 질문</button>
+</section>
+
+<!-- 설문 결과 -->
+<section id="result" hidden>
+  <p class="step">측정 결과</p>
+  <p class="big-age"><span id="result-age"></span><small>세</small></p>
+  <p class="muted" id="result-base"></p>
+  <table class="breakdown">
+    <caption>항목별로 늘거나 준 기간</caption>
+    <tbody id="result-rows"></tbody>
+  </table>
+  <p class="note" id="result-note"></p>
+  <p class="disclaimer">통계에 기반한 추정치이며 의학적 진단이 아닙니다.</p>
+  <button class="primary" type="button" id="result-accept">이 기대수명으로 정하기</button>
+  <button class="text" type="button" id="result-retry">다시 답하기</button>
+</section>
+
+<!-- 메인 -->
+<section id="main" hidden>
+  <header class="top">
+    <p id="greeting"></p>
+    <button class="icon" type="button" id="open-settings">설정</button>
+  </header>
+
+  <button class="countdown" type="button" id="countdown" aria-live="off" title="눌러서 표시 방식 바꾸기"></button>
+
+  <figure class="ring" aria-label="살아온 비율">
+    <svg viewBox="0 0 240 240" aria-hidden="true">
+      <circle class="ring-rest" cx="120" cy="120" r="108"/>
+      <circle class="ring-lived" id="ring-lived" cx="120" cy="120" r="108"/>
+    </svg>
+    <figcaption>
+      <span class="pct" id="pct"></span>
+      <span class="pct-label">지나간 삶</span>
+    </figcaption>
+  </figure>
+
+  <dl class="days">
+    <div><dt>살아온 날</dt><dd id="days-lived"></dd></div>
+    <div><dt>남은 날</dt><dd id="days-left"></dd></div>
+  </dl>
+
+  <blockquote class="quote" id="quote">
+    <p id="quote-text"></p>
+    <footer><span id="quote-author"></span><br><a id="quote-source" target="_blank" rel="noopener"></a></footer>
+  </blockquote>
+
+  <form class="today" id="today-form">
+    <label for="today-text">오늘의 생각</label>
+    <textarea id="today-text" maxlength="300" rows="3" placeholder="오늘 하루를 어떻게 쓸지, 한 줄이면 됩니다."></textarea>
+    <div class="today-bar">
+      <span class="hint" id="today-count">0 / 300</span>
+      <button class="primary small" type="submit">저장</button>
+    </div>
+    <p class="hint" id="today-status" role="status"></p>
+  </form>
+  <button class="text" type="button" id="open-journal">지난 기록 보기</button>
+</section>
+
+<!-- 기록 목록 -->
+<section id="journal" hidden>
+  <button class="text back" type="button" data-go="main">돌아가기</button>
+  <h2 class="question">지난 기록</h2>
+  <ol class="entries" id="entries"></ol>
+  <p class="muted" id="entries-empty">아직 기록이 없습니다. 오늘의 생각부터 남겨 보세요.</p>
+</section>
+
+<!-- 설정 -->
+<section id="settings" hidden>
+  <button class="text back" type="button" data-go="main">돌아가기</button>
+  <h2 class="question">설정</h2>
+  <ul class="menu">
+    <li><button type="button" id="edit-profile">이름·생년월일·기대수명 바꾸기</button></li>
+    <li><button type="button" id="export-backup">백업 파일 내보내기</button></li>
+    <li><label class="filebtn">백업 파일 불러오기<input type="file" id="import-backup" accept="application/json,.json"></label></li>
+    <li><button type="button" id="copy-widget">위젯용 값 복사</button></li>
+  </ul>
+  <p class="hint" id="settings-status" role="status"></p>
+  <div class="sources">
+    <h3>계산 근거</h3>
+    <p id="source-profile"></p>
+    <p>기대여명: <a id="src-lifetable" target="_blank" rel="noopener"></a></p>
+    <p>생활습관 위험비: <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC6207481/" target="_blank" rel="noopener">Li 외, Circulation 2018</a></p>
+    <p>기록과 설정은 이 휴대폰 안에만 저장됩니다. 폰을 바꾸기 전에 백업 파일을 내보내 두세요.</p>
+  </div>
+</section>
+
+</main>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,173 @@
+// 화면 테스트. 로컬 서버를 띄우고 휴대폰 크기 브라우저로 실제 사용 흐름을 확인한다.
+import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import assert from 'node:assert/strict';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const ROOT = new URL('..', import.meta.url).pathname;
+const PORT = 8765;
+const URL_ = `http://127.0.0.1:${PORT}/`;
+const SHOTS = ROOT + 'test-results/';
+mkdirSync(SHOTS, { recursive: true });
+
+const server = spawn('python3', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'], { cwd: ROOT, stdio: 'ignore' });
+const results = [];
+async function step(name, fn) {
+  try { await fn(); results.push(['ok', name]); console.log('ok  ', name); }
+  catch (e) { results.push(['FAIL', name]); console.log('FAIL', name, '\n   ', e.message.split('\n')[0]); }
+}
+
+await new Promise(r => setTimeout(r, 800));
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, timezoneId: 'Asia/Seoul', locale: 'ko-KR' });
+const page = await ctx.newPage();
+page.setDefaultTimeout(5000);
+const errors = [];
+page.on('pageerror', e => errors.push(e.message));
+
+try {
+  await page.goto(URL_);
+
+  await step('처음 접속하면 설정 화면', async () => {
+    await page.locator('#setup').waitFor({ state: 'visible' });
+  });
+
+  await step('빈 칸으로 다음을 누르면 안내 문구', async () => {
+    await page.click('#setup button[type=submit]');
+    assert.notEqual((await page.textContent('#setup-error')).trim(), '');
+  });
+
+  await page.screenshot({ path: SHOTS + '1-setup.png' });
+
+  await step('직접 80세 입력 → 메인에 카운트다운', async () => {
+    await page.fill('input[name=name]', '디보트');
+    await page.fill('input[name=birthDate]', '1979-03-15');
+    await page.check('input[name=sex][value=M]');
+    await page.check('input[name=method][value=manual]');
+    await page.fill('input[name=years]', '80');
+    await page.click('#setup button[type=submit]');
+    await page.locator('#main').waitFor({ state: 'visible' });
+    assert.match(await page.textContent('#greeting'), /디보트/);
+  });
+
+  await step('카운트다운 초가 줄어든다', async () => {
+    const a = await page.getAttribute('#countdown', 'data-ms');
+    await page.waitForTimeout(2200);
+    const b = await page.getAttribute('#countdown', 'data-ms');
+    assert.ok(Number(b) < Number(a), `${a} → ${b}`);
+  });
+
+  await step('카운트다운이 화면 밖으로 넘치지 않는다 (세 가지 형식 모두)', async () => {
+    for (let i = 0; i < 3; i++) {
+      const over = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth || [...document.querySelectorAll('#countdown span')].some(s => s.getBoundingClientRect().right > window.innerWidth));
+      assert.equal(over, false, `형식 ${await page.getAttribute('#countdown', 'data-format')}`);
+      await page.click('#countdown');
+    }
+  });
+
+  await step('살아온 비율과 명언이 보인다', async () => {
+    assert.match(await page.textContent('#pct'), /^\d+(\.\d)?%$/);
+    assert.ok((await page.textContent('#quote-text')).length > 3);
+    assert.match(await page.getAttribute('#quote-source', 'href'), /^https:\/\//);
+  });
+
+  await page.screenshot({ path: SHOTS + '2-main.png', fullPage: true });
+
+  await step('숫자를 누르면 표시 방식이 바뀌고, 새로고침해도 유지', async () => {
+    const f0 = await page.getAttribute('#countdown', 'data-format');
+    await page.click('#countdown');
+    const f1 = await page.getAttribute('#countdown', 'data-format');
+    assert.notEqual(f0, f1);
+    assert.match(await page.textContent('#countdown'), /년/);
+    await page.click('#countdown');
+    await page.click('#countdown');
+    assert.equal(await page.getAttribute('#countdown', 'data-format'), f0);
+    await page.click('#countdown');
+    await page.reload();
+    await page.locator('#main').waitFor({ state: 'visible' });
+    assert.equal(await page.getAttribute('#countdown', 'data-format'), f1);
+  });
+
+  await step('오늘의 생각 저장 → 기록 목록', async () => {
+    await page.fill('#today-text', '오늘은 아이들과 저녁을 먹는다.');
+    await page.click('#today-form button[type=submit]');
+    await page.click('#open-journal');
+    await page.locator('#journal').waitFor({ state: 'visible' });
+    assert.match(await page.textContent('#entries'), /아이들과 저녁/);
+    await page.click('#journal [data-go=main]');
+  });
+
+  await step('설문으로 기대수명 측정 → 출처와 고정 문구 → 메인 반영', async () => {
+    const before = await page.getAttribute('#countdown', 'data-ms');
+    await page.click('#open-settings');
+    await page.click('#edit-profile');
+    await page.check('input[name=method][value=survey]');
+    await page.click('#setup button[type=submit]');
+    await page.locator('#survey').waitFor({ state: 'visible' });
+    for (let i = 0; i < 5; i++) {
+      if (await page.locator('#survey input[name=height]').count()) {
+        await page.fill('#survey input[name=height]', '175');
+        await page.fill('#survey input[name=weight]', '70');
+        await page.click('#survey .primary');
+      } else {
+        await page.locator('#survey .option').first().click();
+      }
+    }
+    await page.locator('#result').waitFor({ state: 'visible' });
+    assert.ok(await page.locator('#result-rows a[href^="https://"]').count() >= 1);
+    assert.match(await page.textContent('#result'), /통계에 기반한 추정치이며 의학적 진단이 아닙니다\./);
+    await page.screenshot({ path: SHOTS + '3-result.png', fullPage: true });
+    await page.click('#result-accept');
+    await page.locator('#main').waitFor({ state: 'visible' });
+    assert.notEqual(await page.getAttribute('#countdown', 'data-ms'), before);
+  });
+
+  await step('비행기 모드(오프라인)에서도 메인과 명언', async () => {
+    await page.evaluate(() => Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(() => no(new Error('서비스워커 없음')), 5000))]));
+    await page.reload();
+    await page.waitForTimeout(500);
+    await ctx.setOffline(true);
+    await page.reload();
+    await page.locator('#main').waitFor({ state: 'visible' });
+    assert.ok((await page.textContent('#quote-text')).length > 3);
+    await ctx.setOffline(false);
+  });
+
+  await step('명언 목록을 바꿔 올리면 새 목록이 반영된다', async () => {
+    const file = ROOT + 'data/quotes.json';
+    const original = readFileSync(file, 'utf8');
+    try {
+      const list = JSON.parse(original).map((q, i) => ({ ...q, ko: `새 명언 ${i}` }));
+      writeFileSync(file, JSON.stringify(list));
+      await page.reload();
+      await page.locator('#main').waitFor({ state: 'visible' });
+      await page.waitForFunction(() => document.querySelector('#quote-text').textContent.startsWith('새 명언'), null, { timeout: 5000 });
+    } finally {
+      writeFileSync(file, original);
+    }
+  });
+
+  await step('백업 불러오기는 확인을 거절하면 기존 기록을 지킨다', async () => {
+    const before = await page.evaluate(() => localStorage.getItem('mm:journal'));
+    await page.click('#open-settings');
+    page.once('dialog', d => d.dismiss());
+    await page.setInputFiles('#import-backup', { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'memento-mori', version: 1, profile: null, journal: [], settings: {} })) });
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() => localStorage.getItem('mm:journal')), before);
+    assert.match(await page.textContent('#settings-status'), /취소/);
+    await page.click('#settings [data-go=main]');
+  });
+
+  await step('페이지 오류 없음', async () => {
+    assert.deepEqual(errors, []);
+  });
+} finally {
+  await browser.close();
+  server.kill();
+}
+
+const failed = results.filter(r => r[0] === 'FAIL').length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);

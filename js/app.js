@@ -1,0 +1,408 @@
+// 화면 연결. 계산은 다른 모듈에 두고 여기서는 보여주기만 한다.
+import { endDateFromLifespan, remaining, formatDHMS, formatYMDHMS, formatSeconds, percentLived } from './time.js';
+import { QUESTIONS, FACTORS, estimate } from './survey.js';
+import { createStore, todayKST, MAX_JOURNAL } from './store.js';
+import { quoteIndexForDate } from './quotes.js';
+import { LIFETABLE_SOURCE } from './lifetable.js';
+
+const DAY = 86400000;
+const FORMATS = ['dhms', 'ymdhms', 'sec'];
+const $ = id => document.getElementById(id);
+const store = createStore(window.localStorage);
+const nf = new Intl.NumberFormat('ko-KR');
+const df = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
+
+let quotes = [];
+let timer = null;
+let draft = null;          // 설정 화면에서 넘어온 프로필 초안 (설문 중)
+let answers = {};
+let qIndex = 0;
+
+function show(id) {
+  for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== id;
+  window.scrollTo(0, 0);
+  if (id === 'main') startClock(); else stopClock();
+}
+
+/* ---------- 처음 설정 ---------- */
+
+function birthISO(date, time) {
+  return `${date}T${time || '00:00'}:00+09:00`;
+}
+
+function fillSetup(p) {
+  const f = $('setup-form');
+  if (!p) return;
+  f.name.value = p.name;
+  const [d, t] = p.birthISO.split('T');
+  f.birthDate.value = d;
+  f.birthTime.value = p.birthTimeKnown ? t.slice(0, 5) : '';
+  f.querySelector(`input[name=sex][value=${p.sex}]`).checked = true;
+  f.querySelector(`input[name=method][value=${p.method}]`).checked = true;
+  if (p.method === 'manual') f.years.value = Math.round(p.lifespanYears * 10) / 10;
+  toggleManual();
+}
+
+function toggleManual() {
+  $('manual-years').hidden = $('setup-form').method.value !== 'manual';
+}
+
+function onSetupSubmit(e) {
+  e.preventDefault();
+  const f = e.target;
+  const err = $('setup-error');
+  const fail = (msg, field) => { err.textContent = msg; field?.focus(); };
+  const name = f.name.value.trim();
+  const sex = f.sex.value;
+  const date = f.birthDate.value;
+  if (!name) return fail('이름 또는 별명을 입력하세요.', f.name);
+  if (!date) return fail('생년월일을 입력하세요.', f.birthDate);
+  if (new Date(birthISO(date, f.birthTime.value)) > new Date()) return fail('생년월일이 오늘보다 뒤입니다. 날짜를 다시 확인하세요.', f.birthDate);
+  if (!sex) return fail('성별을 고르세요. 밝히고 싶지 않으면 "선택 안 함"을 고르면 됩니다.', f.querySelector('input[name=sex]'));
+  err.textContent = '';
+  draft = { name, birthISO: birthISO(date, f.birthTime.value), birthTimeKnown: !!f.birthTime.value, sex };
+
+  if (f.method.value === 'manual') {
+    const years = Number(f.years.value);
+    const ageNow = (Date.now() - new Date(draft.birthISO).getTime()) / (365.2425 * DAY);
+    if (!(years > 0 && years <= 130)) return fail('기대수명은 1~130세 사이로 입력하세요.', f.years);
+    if (years <= ageNow) return fail(`지금 나이(${Math.floor(ageNow)}세)보다 큰 숫자를 입력하세요.`, f.years);
+    saveProfile({ ...draft, method: 'manual', lifespanYears: years, endDateISO: endDateFromLifespan(draft.birthISO, years).toISOString() });
+    show('main');
+  } else {
+    const prev = store.getProfile();
+    answers = prev?.survey?.answers ? { ...prev.survey.answers } : {};
+    qIndex = 0;
+    renderQuestion();
+    show('survey');
+  }
+}
+
+function saveProfile(p) {
+  store.saveProfile(p);
+}
+
+/* ---------- 설문 ---------- */
+
+function renderQuestion() {
+  const q = QUESTIONS[qIndex];
+  $('survey-step').textContent = `질문 ${qIndex + 1} / ${QUESTIONS.length}`;
+  $('survey-question').textContent = q.label;
+  $('survey-back').textContent = qIndex === 0 ? '처음 설정으로' : '이전 질문';
+  const body = $('survey-body');
+  body.replaceChildren();
+
+  if (q.type === 'number') {
+    const a = answers.bmi || {};
+    const wrap = document.createElement('div');
+    wrap.className = 'pair';
+    for (const [key, label, unit] of [['height', '키', 'cm'], ['weight', '몸무게', 'kg']]) {
+      const l = document.createElement('label');
+      l.className = 'field';
+      l.textContent = `${label} (${unit})`;
+      const input = document.createElement('input');
+      Object.assign(input, { name: key, type: 'number', inputMode: 'decimal', min: key === 'height' ? 100 : 25, max: key === 'height' ? 230 : 300, value: a[key] || '' });
+      l.append(input);
+      wrap.append(l);
+    }
+    const next = button('다음', 'primary', () => {
+      const h = Number(wrap.querySelector('[name=height]').value);
+      const w = Number(wrap.querySelector('[name=weight]').value);
+      answers.bmi = h >= 100 && h <= 230 && w >= 25 && w <= 300 ? { height: h, weight: w } : undefined;
+      nextQuestion();
+    });
+    const skip = button('잘 모르겠음 (평균으로 계산)', 'text', () => { answers.bmi = undefined; nextQuestion(); });
+    body.append(wrap, next, skip);
+    return;
+  }
+
+  const list = document.createElement('div');
+  list.className = 'options';
+  for (const o of q.options) {
+    const b = button(o.label, 'option', () => { answers[q.id] = o.value; nextQuestion(); });
+    b.setAttribute('aria-pressed', String(answers[q.id] === o.value));
+    list.append(b);
+  }
+  const u = button('잘 모르겠음 (평균으로 계산)', 'option unknown', () => { answers[q.id] = undefined; nextQuestion(); });
+  list.append(u);
+  body.append(list);
+}
+
+function button(text, cls, onClick) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = cls;
+  b.textContent = text;
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+function nextQuestion() {
+  if (qIndex < QUESTIONS.length - 1) { qIndex++; renderQuestion(); return; }
+  renderResult();
+  show('result');
+}
+
+let lastEstimate = null;
+function renderResult() {
+  const r = estimate(draft, answers, new Date());
+  lastEstimate = r;
+  $('result-age').textContent = r.lifespanYears.toFixed(1);
+  const ageNow = r.lifespanYears - r.baseYears - r.adjustYears;
+  $('result-base').textContent = `같은 나이·성별 한국인 평균으로는 ${(ageNow + r.baseYears).toFixed(1)}세. 생활습관을 반영해 ${signed(r.adjustYears)}년.`;
+  const rows = $('result-rows');
+  rows.replaceChildren();
+  for (const b of r.breakdown) {
+    const tr = document.createElement('tr');
+    const td1 = document.createElement('td');
+    const answer = answerLabel(b.id);
+    td1.innerHTML = '';
+    td1.append(document.createTextNode(FACTORS[b.id].label.split(' (')[0]));
+    const small = document.createElement('small');
+    small.append(document.createTextNode(answer), document.createElement('br'));
+    const a = document.createElement('a');
+    a.href = b.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = b.source;
+    small.append(a);
+    td1.append(small);
+    const td2 = document.createElement('td');
+    td2.textContent = `${signed(b.years)}년`;
+    tr.append(td1, td2);
+    rows.append(tr);
+  }
+  const sum = r.breakdown.reduce((s, b) => s + b.years, 0);
+  const capped = Math.abs(sum - r.adjustYears) > 0.05;
+  $('result-note').textContent = '기준: 국가데이터처 2025년 생명표. 생활습관 효과는 미국 의료인 12만 명을 30년 넘게 추적한 연구의 위험비로 계산했습니다.'
+    + (capped ? ` 항목들이 서로 겹치므로 합계는 ${signed(r.adjustYears)}년으로 조정했습니다.` : '');
+}
+
+function answerLabel(id) {
+  const a = answers[id];
+  if (id === 'bmi') return a ? `체질량지수 ${(a.weight / (a.height / 100) ** 2).toFixed(1)}` : '잘 모르겠음';
+  return a ? FACTORS[id].options[a].label : '잘 모르겠음';
+}
+
+function signed(n) {
+  const v = Math.round(n * 10) / 10;
+  return (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(v).toFixed(1);
+}
+
+function acceptResult() {
+  const r = lastEstimate;
+  saveProfile({
+    ...draft, method: 'survey', lifespanYears: r.lifespanYears, endDateISO: r.endDate.toISOString(),
+    survey: { answers, adjustYears: r.adjustYears, baseYears: r.baseYears, at: new Date().toISOString() },
+  });
+  show('main');
+}
+
+/* ---------- 메인 ---------- */
+
+function startClock() {
+  stopClock();
+  const p = store.getProfile();
+  if (!p) return show('setup');
+  $('greeting').textContent = `${p.name}님에게 남은 시간`;
+  renderQuote();
+  renderToday();
+  tick();
+  timer = setInterval(tick, 1000);
+}
+
+function stopClock() {
+  if (timer) clearInterval(timer);
+  timer = null;
+}
+
+function unitHTML(parts) {
+  return parts.map(([n, u]) => `<span class="num">${n}</span><span class="unit">${u}</span>`).join('');
+}
+const pad = n => String(n).padStart(2, '0');
+
+function tick() {
+  const p = store.getProfile();
+  if (!p) return;
+  const now = new Date();
+  const birth = new Date(p.birthISO);
+  const end = new Date(p.endDateISO);
+  const r = remaining(now, end);
+  const fmt = store.getSetting('format', 'dhms');
+  const el = $('countdown');
+  el.dataset.ms = String(r.ms);
+  el.dataset.format = fmt;
+
+  let html;
+  if (fmt === 'ymdhms') {
+    const t = r.overtime ? formatYMDHMS(end, now) : formatYMDHMS(now, end);
+    html = unitHTML([[t.y, '년'], [t.mo, '개월'], [t.d, '일'], [pad(t.h), '시간'], [pad(t.m), '분'], [pad(t.s), '초']]);
+  } else if (fmt === 'sec') {
+    html = unitHTML([[nf.format(formatSeconds(r.ms)), '초']]);
+  } else {
+    const t = formatDHMS(r.ms);
+    html = unitHTML([[nf.format(t.d), '일'], [pad(t.h), '시간'], [pad(t.m), '분'], [pad(t.s), '초']]);
+  }
+  const label = r.overtime ? '덤으로 받은 시간 +' : '남은 시간';
+  el.classList.toggle('long', fmt === 'ymdhms');
+  el.innerHTML = `<span class="label">${label}</span><span class="parts">${html}</span>`;
+  el.setAttribute('aria-label', `${label} ${el.textContent.replace(label, '')}. 눌러서 표시 방식 바꾸기`);
+
+  const pct = percentLived(birth, end, now);
+  $('pct').textContent = `${pct}%`;
+  const c = 2 * Math.PI * 108;
+  const ring = $('ring-lived');
+  ring.style.strokeDasharray = `${c}`;
+  ring.style.strokeDashoffset = `${c * (1 - pct / 100)}`;
+  $('days-lived').textContent = `${nf.format(Math.floor((now - birth) / DAY))}일`;
+  $('days-left').textContent = r.overtime ? '0일' : `${nf.format(Math.floor(r.ms / DAY))}일`;
+
+  if (el.dataset.day !== todayKST(now)) { el.dataset.day = todayKST(now); renderQuote(); }
+}
+
+function cycleFormat() {
+  const cur = store.getSetting('format', 'dhms');
+  store.setSetting('format', FORMATS[(FORMATS.indexOf(cur) + 1) % FORMATS.length]);
+  tick();
+}
+
+async function loadQuotes() {
+  try {
+    const res = await fetch('data/quotes.json', { cache: 'no-cache' });
+    quotes = await res.json();
+  } catch {
+    quotes = [];
+  }
+  renderQuote();
+}
+
+function renderQuote() {
+  if (!quotes.length) return;
+  const q = quotes[quoteIndexForDate(todayKST(new Date()), quotes.length)];
+  $('quote-text').textContent = q.ko;
+  $('quote-author').textContent = q.author;
+  const a = $('quote-source');
+  a.textContent = q.source;
+  a.href = q.url;
+}
+
+function daysLeftNow() {
+  const p = store.getProfile();
+  const r = remaining(new Date(), new Date(p.endDateISO));
+  return r.overtime ? 0 : Math.floor(r.ms / DAY);
+}
+
+function renderToday() {
+  const e = store.getTodayEntry(new Date());
+  const ta = $('today-text');
+  if (document.activeElement !== ta) ta.value = e ? e.text : '';
+  $('today-count').textContent = `${ta.value.length} / ${MAX_JOURNAL}`;
+}
+
+function onTodaySubmit(e) {
+  e.preventDefault();
+  const text = $('today-text').value.trim();
+  const status = $('today-status');
+  if (!text) { status.textContent = '내용을 먼저 적어 주세요.'; return; }
+  try {
+    store.saveToday(text, new Date(), daysLeftNow());
+    status.textContent = '오늘의 생각을 저장했습니다.';
+  } catch (err) {
+    status.textContent = err.message;
+  }
+}
+
+/* ---------- 기록 ---------- */
+
+function renderJournal() {
+  const list = store.getJournal();
+  const ol = $('entries');
+  ol.replaceChildren();
+  $('entries-empty').hidden = list.length > 0;
+  for (const e of list) {
+    const li = document.createElement('li');
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = `${df.format(new Date(e.date + 'T12:00:00+09:00'))}  그날 남은 날 ${nf.format(e.daysLeft)}일`;
+    const p = document.createElement('p');
+    p.textContent = e.text;
+    li.append(meta, p);
+    ol.append(li);
+  }
+}
+
+/* ---------- 설정 ---------- */
+
+function setStatus(msg) { $('settings-status').textContent = msg; }
+
+function renderSettings() {
+  const p = store.getProfile();
+  const end = new Date(p.endDateISO);
+  $('source-profile').textContent = `기대수명 ${p.lifespanYears.toFixed(1)}세 (${p.method === 'survey' ? '설문 측정' : '직접 입력'}), 예상 마지막 날 ${end.toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}.`;
+  const a = $('src-lifetable');
+  a.textContent = LIFETABLE_SOURCE.label;
+  a.href = LIFETABLE_SOURCE.url;
+  setStatus('');
+}
+
+function exportBackup() {
+  const blob = new Blob([store.exportBackup()], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `memento-mori-backup-${todayKST(new Date())}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  setStatus('백업 파일을 내보냈습니다. 다운로드 폴더를 확인하세요.');
+}
+
+async function importBackup(e) {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  if (!window.confirm('백업 파일로 지금 기록과 설정을 모두 바꿉니다. 계속할까요?')) {
+    setStatus('불러오기를 취소했습니다. 기존 기록은 그대로입니다.');
+    return;
+  }
+  const r = store.importBackup(await file.text());
+  setStatus(r.ok ? '백업을 불러왔습니다.' : `불러오지 못했습니다. ${r.error} 기존 기록은 그대로입니다.`);
+  if (r.ok) { renderSettings(); setStatus('백업을 불러왔습니다.'); }
+}
+
+async function copyWidget() {
+  const p = store.getProfile();
+  const value = JSON.stringify({ name: p.name, birth: p.birthISO, end: p.endDateISO });
+  try {
+    await navigator.clipboard.writeText(value);
+    setStatus('위젯용 값을 복사했습니다. 위젯을 바꿀 때 붙여 넣으세요.');
+  } catch {
+    setStatus(`복사하지 못했습니다. 이 값을 직접 옮겨 적으세요: ${value}`);
+  }
+}
+
+/* ---------- 시작 ---------- */
+
+function bind() {
+  $('setup-form').addEventListener('submit', onSetupSubmit);
+  for (const r of document.querySelectorAll('input[name=method]')) r.addEventListener('change', toggleManual);
+  $('survey-back').addEventListener('click', () => {
+    if (qIndex === 0) { fillSetup(store.getProfile()); show('setup'); } else { qIndex--; renderQuestion(); }
+  });
+  $('result-accept').addEventListener('click', acceptResult);
+  $('result-retry').addEventListener('click', () => { qIndex = 0; renderQuestion(); show('survey'); });
+  $('countdown').addEventListener('click', cycleFormat);
+  $('today-form').addEventListener('submit', onTodaySubmit);
+  $('today-text').addEventListener('input', e => { $('today-count').textContent = `${e.target.value.length} / ${MAX_JOURNAL}`; $('today-status').textContent = ''; });
+  $('open-journal').addEventListener('click', () => { renderJournal(); show('journal'); });
+  $('open-settings').addEventListener('click', () => { renderSettings(); show('settings'); });
+  for (const b of document.querySelectorAll('[data-go]')) b.addEventListener('click', () => show(b.dataset.go));
+  $('edit-profile').addEventListener('click', () => { fillSetup(store.getProfile()); show('setup'); });
+  $('export-backup').addEventListener('click', exportBackup);
+  $('import-backup').addEventListener('change', importBackup);
+  $('copy-widget').addEventListener('click', copyWidget);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && timer) tick(); });
+}
+
+bind();
+show(store.getProfile() ? 'main' : 'setup');
+loadQuotes();
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
