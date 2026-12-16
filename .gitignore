@@ -6,3 +6,6 @@ widget/index.html
 widget/preview.json
 widget/start.js
 widget/*.png
+widget/kept/
+widget/.new
+widget/.rounds.json
