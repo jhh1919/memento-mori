@@ -36,12 +36,15 @@ function addMonths(from, months) {
   return r;
 }
 
-export function formatYMDHMS(from, to) {
+// anchor 'from'(기본): from에서 앞으로 개월을 센다(나이, 덤으로 받은 시간처럼 시작점이 고정된 경우).
+// anchor 'to': 고정된 끝(to)에서 거꾸로 센다. 카운트다운은 이쪽을 써야 월말에서 값이 거꾸로 늘지 않는다.
+export function formatYMDHMS(from, to, { anchor = 'from' } = {}) {
   if (to < from) [from, to] = [to, from];
   let months = (to.getFullYear() - from.getFullYear()) * 12 + (to.getMonth() - from.getMonth());
-  while (months > 0 && addMonths(from, months) > to) months--;
-  const anchor = addMonths(from, months);
-  const rest = formatDHMS(to.getTime() - anchor.getTime());
+  const at = k => (anchor === 'to' ? addMonths(to, -k) : addMonths(from, k));
+  const ok = k => (anchor === 'to' ? at(k) >= from : at(k) <= to);
+  while (months > 0 && !ok(months)) months--;
+  const rest = formatDHMS(anchor === 'to' ? at(months).getTime() - from.getTime() : to.getTime() - at(months).getTime());
   return { y: Math.floor(months / 12), mo: months % 12, d: rest.d, h: rest.h, m: rest.m, s: rest.s };
 }
 

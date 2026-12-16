@@ -78,3 +78,18 @@ test('깨진 백업은 거부하고 기존 데이터 유지', () => {
   }
   assert.equal(s.getJournal()[0].text, '소중한 기록');
 });
+
+test('importBackup: 프로필 값이 손상되면 거절하고 기존 데이터 유지', () => {
+  const s = createStore(fakeStorage());
+  const good = { name: '디보트', birthISO: '1980-01-01T00:00:00+09:00', endDateISO: '2060-01-01T00:00:00.000Z', lifespanYears: 80, method: 'manual' };
+  s.saveProfile(good);
+  const base = { app: 'memento-mori', version: 1, journal: [], settings: {} };
+  for (const profile of [{}, null, { ...good, endDateISO: 'x' }, { ...good, lifespanYears: 'a' }, { ...good, method: 'zz' }, { ...good, endDateISO: '1970-01-01T00:00:00Z' }]) {
+    const r = s.importBackup(JSON.stringify({ ...base, profile }));
+    assert.equal(r.ok, false, JSON.stringify(profile));
+  }
+  for (const journal of [[{ date: 'x', text: 'y', daysLeft: 1 }], [{ date: '2026-12-16', text: 'y' }]]) {
+    assert.equal(s.importBackup(JSON.stringify({ ...base, profile: good, journal })).ok, false);
+  }
+  assert.deepEqual(s.getProfile(), good);
+});

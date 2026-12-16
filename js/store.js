@@ -6,11 +6,18 @@ export function todayKST(now) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 }
 
+function validProfile(p) {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return false;
+  const b = Date.parse(p.birthISO), e = Date.parse(p.endDateISO);
+  return typeof p.name === 'string' && Number.isFinite(b) && Number.isFinite(e) && e > b
+    && Number.isFinite(p.lifespanYears) && ['manual', 'survey'].includes(p.method);
+}
+
 function validBackup(o) {
   if (!o || typeof o !== 'object' || Array.isArray(o)) return '백업 파일 형식이 아닙니다.';
   if (o.app !== 'memento-mori' || o.version !== 1) return '메멘토 모리 백업 파일이 아닙니다.';
-  if (o.profile !== null && (typeof o.profile !== 'object' || Array.isArray(o.profile))) return '프로필 정보가 손상되었습니다.';
-  if (!Array.isArray(o.journal) || !o.journal.every(e => e && typeof e.date === 'string' && typeof e.text === 'string')) return '기록 정보가 손상되었습니다.';
+  if (!validProfile(o.profile)) return '프로필 정보가 손상되었습니다.';
+  if (!Array.isArray(o.journal) || !o.journal.every(e => e && /^\d{4}-\d{2}-\d{2}$/.test(e.date) && typeof e.text === 'string' && Number.isFinite(e.daysLeft))) return '기록 정보가 손상되었습니다.';
   if (!o.settings || typeof o.settings !== 'object' || Array.isArray(o.settings)) return '설정 정보가 손상되었습니다.';
   return null;
 }

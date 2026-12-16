@@ -160,6 +160,28 @@ try {
     await page.click('#settings [data-go=main]');
   });
 
+  await step('자정이 지나면 오늘의 생각 칸이 새 날로 비워진다', async () => {
+    const c2 = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul', locale: 'ko-KR', serviceWorkers: 'block' });
+    const p2 = await c2.newPage();
+    p2.setDefaultTimeout(5000);
+    p2.on('pageerror', e => errors.push(e.message));
+    await p2.clock.install({ time: new Date('2026-12-16T23:59:50+09:00') });
+    await p2.goto(URL_);
+    await p2.fill('input[name=name]', '디보트');
+    await p2.fill('input[name=birthDate]', '1979-03-15');
+    await p2.check('input[name=sex][value=M]');
+    await p2.check('input[name=method][value=manual]');
+    await p2.fill('input[name=years]', '80');
+    await p2.click('#setup button[type=submit]');
+    await p2.locator('#main').waitFor({ state: 'visible' });
+    await p2.fill('#today-text', '어제의 생각');
+    await p2.click('#today-form button[type=submit]');
+    await p2.locator('#today-text').blur();
+    await p2.clock.runFor(20000);
+    assert.equal(await p2.inputValue('#today-text'), '');
+    await c2.close();
+  });
+
   await step('페이지 오류 없음', async () => {
     assert.deepEqual(errors, []);
   });

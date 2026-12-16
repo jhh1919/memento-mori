@@ -232,7 +232,7 @@ function tick() {
 
   let html;
   if (fmt === 'ymdhms') {
-    const t = r.overtime ? formatYMDHMS(end, now) : formatYMDHMS(now, end);
+    const t = r.overtime ? formatYMDHMS(end, now) : formatYMDHMS(now, end, { anchor: 'to' });
     html = unitHTML([[t.y, '년'], [t.mo, '개월'], [t.d, '일'], [pad(t.h), '시간'], [pad(t.m), '분'], [pad(t.s), '초']]);
   } else if (fmt === 'sec') {
     html = unitHTML([[nf.format(formatSeconds(r.ms)), '초']]);
@@ -254,7 +254,7 @@ function tick() {
   $('days-lived').textContent = `${nf.format(Math.floor((now - birth) / DAY))}일`;
   $('days-left').textContent = r.overtime ? '0일' : `${nf.format(Math.floor(r.ms / DAY))}일`;
 
-  if (el.dataset.day !== todayKST(now)) { el.dataset.day = todayKST(now); renderQuote(); }
+  if (el.dataset.day !== todayKST(now)) { el.dataset.day = todayKST(now); renderQuote(); renderToday(); $('today-status').textContent = ''; }
 }
 
 function cycleFormat() {

@@ -54,3 +54,23 @@ test('percentLived', () => {
   assert.equal(percentLived(b, e, new Date('2000-01-06T00:00:00Z')), 50);
   assert.equal(percentLived(b, e, new Date('2001-01-01T00:00:00Z')), 100);
 });
+
+test('formatYMDHMS 카운트다운(끝 기준): 시간이 흐르면 남은 값이 절대 늘지 않는다', () => {
+  for (const end of [new Date(2027, 1, 28, 15, 0, 0), new Date(2027, 2, 5, 9, 30, 0), new Date(2027, 2, 31, 0, 0, 0)]) {
+    let prev = null;
+    for (let t = new Date(2026, 11, 20).getTime(); t < end.getTime(); t += 3600000) {
+      const r = formatYMDHMS(new Date(t), end, { anchor: 'to' });
+      const key = [r.y, r.mo, r.d, r.h, r.m, r.s];
+      if (prev) {
+        const cmp = key.findIndex((v, i) => v !== prev[i]);
+        assert.ok(cmp === -1 || key[cmp] < prev[cmp], `늘어남: ${new Date(t).toString()} ${prev} -> ${key}`);
+      }
+      prev = key;
+    }
+  }
+});
+
+test('formatYMDHMS 카운트다운(끝 기준): 월말 예시', () => {
+  const r = formatYMDHMS(new Date(2027, 0, 30, 0, 0, 0), new Date(2027, 1, 28, 15, 0, 0), { anchor: 'to' });
+  assert.deepEqual([r.y, r.mo, r.d, r.h], [0, 0, 29, 15]);
+});
