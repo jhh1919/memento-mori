@@ -22,3 +22,17 @@ test('정수 나이 사이는 보간, 100세 초과는 100세 값', () => {
   assert.ok(v < lifeExpectancyAt(50, 'M') && v > lifeExpectancyAt(51, 'M'));
   assert.equal(lifeExpectancyAt(105, 'F'), lifeExpectancyAt(100, 'F'));
 });
+
+import { remainingYearsWithHazard } from '../js/lifetable.js';
+
+test('위험비 1이면 생명표 기대여명과 거의 같다', () => {
+  for (const age of [0, 30, 50, 80]) {
+    assert.ok(Math.abs(remainingYearsWithHazard(age, 'M', 1) - lifeExpectancyAt(age, 'M')) < 0.6, `age ${age}`);
+  }
+});
+
+test('위험비가 크면 남은 연수가 줄고, 작으면 늘어난다', () => {
+  const base = remainingYearsWithHazard(50, 'F', 1);
+  assert.ok(remainingYearsWithHazard(50, 'F', 2) < base);
+  assert.ok(remainingYearsWithHazard(50, 'F', 0.5) > base);
+});
