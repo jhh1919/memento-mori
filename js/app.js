@@ -4,6 +4,7 @@ import { QUESTIONS, FACTORS, estimate } from './survey.js';
 import { createStore, todayKST, MAX_JOURNAL } from './store.js';
 import { quoteIndexForDate } from './quotes.js';
 import { LIFETABLE_SOURCE } from './lifetable.js';
+import { history, lastCheckup, isCheckupDue, nextCheckupDate, compareCheckup } from './checkup.js';
 
 const DAY = 86400000;
 const FORMATS = ['dhms', 'ymdhms', 'sec'];
@@ -17,6 +18,8 @@ let timer = null;
 let draft = null;          // 설정 화면에서 넘어온 프로필 초안 (설문 중)
 let answers = {};
 let qIndex = 0;
+let checkupMode = false;   // 3개월 생활습관 점검 중인가
+let justChanged = false;   // 방금 점검으로 기대수명이 바뀌었나(메인에 위젯 안내)
 
 function show(id) {
   for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== id;
@@ -72,6 +75,7 @@ function onSetupSubmit(e) {
   } else {
     const prev = store.getProfile();
     answers = prev?.survey?.answers ? { ...prev.survey.answers } : {};
+    checkupMode = false;
     qIndex = 0;
     renderQuestion();
     show('survey');
@@ -86,9 +90,11 @@ function saveProfile(p) {
 
 function renderQuestion() {
   const q = QUESTIONS[qIndex];
-  $('survey-step').textContent = `질문 ${qIndex + 1} / ${QUESTIONS.length}`;
+  $('survey-step').textContent = checkupMode
+    ? `생활습관 점검 · 최근 3개월 기준 · ${qIndex + 1} / ${QUESTIONS.length}`
+    : `질문 ${qIndex + 1} / ${QUESTIONS.length}`;
   $('survey-question').textContent = q.label;
-  $('survey-back').textContent = qIndex === 0 ? '처음 설정으로' : '이전 질문';
+  $('survey-back').textContent = qIndex === 0 ? (checkupMode ? '점검 그만두기' : '처음 설정으로') : '이전 질문';
   const body = $('survey-body');
   body.replaceChildren();
 
@@ -145,8 +151,10 @@ function nextQuestion() {
 
 let lastEstimate = null;
 function renderResult() {
-  const r = estimate(draft, answers, new Date());
+  const now = new Date();
+  const r = estimate(draft, answers, now);
   lastEstimate = r;
+  renderCompare(now);
   $('result-age').textContent = r.lifespanYears.toFixed(1);
   const ageNow = r.lifespanYears - r.baseYears - r.adjustYears;
   $('result-base').textContent = `같은 나이·성별 한국인 평균으로는 ${(ageNow + r.baseYears).toFixed(1)}세. 생활습관을 반영해 ${signed(r.adjustYears)}년.`;
@@ -175,6 +183,38 @@ function renderResult() {
     + (capped ? ` 항목들이 서로 겹치므로 합계는 ${signed(r.adjustYears)}년으로 조정했습니다.` : '');
 }
 
+// 점검 결과: 지난 기대수명 → 이번, 습관이 바꾼 몫과 시간이 지나며 바뀐 몫.
+function renderCompare(now) {
+  const box = $('result-compare');
+  $('result-step').textContent = checkupMode ? '생활습관 점검 결과' : '측정 결과';
+  $('result-accept').textContent = checkupMode ? '이 기대수명으로 바꾸기' : '이 기대수명으로 정하기';
+  box.replaceChildren();
+  if (!checkupMode) { box.hidden = true; return; }
+  const p = store.getProfile();
+  const prev = lastCheckup(history(p, store.getCheckups()));
+  const c = compareCheckup(draft, prev, answers, now);
+  const delta = document.createElement('p');
+  delta.className = 'delta';
+  const fromYears = prev ? c.prevYears : p.lifespanYears;
+  delta.append(`${fromYears.toFixed(1)}세 → ${c.nextYears.toFixed(1)}세`);
+  const d = document.createElement('small');
+  d.textContent = `${signed(c.nextYears - fromYears)}년`;
+  delta.append(d);
+  box.append(delta);
+  const dl = document.createElement('dl');
+  const row = (k, v, cls) => { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; if (cls) { dt.className = cls; dd.className = cls; } dl.append(dt, dd); };
+  if (prev) {
+    row('습관이 바꾼 몫', `${signed(c.habitYears)}년`);
+    if (c.changed.length) for (const x of c.changed) row(`${x.label.split(' (')[0]} 바뀜`, `${signed(x.years)}년`, 'sub');
+    else row('바뀐 습관 없음', '', 'sub');
+    row('시간이 지나며 바뀐 몫', `${signed(c.ageYears)}년`);
+  } else {
+    row(p.method === 'manual' ? '직접 입력했던 값과 비교' : '첫 점검', '이번 결과가 기준점이 됩니다');
+  }
+  box.append(dl);
+  box.hidden = false;
+}
+
 function answerLabel(id) {
   const a = answers[id];
   if (id === 'bmi') return a ? `체질량지수 ${(a.weight / (a.height / 100) ** 2).toFixed(1)}` : '잘 모르겠음';
@@ -188,11 +228,31 @@ function signed(n) {
 
 function acceptResult() {
   const r = lastEstimate;
+  const before = store.getProfile();
+  const saved = store.getCheckups();
+  const seed = history(before, saved);
+  if (!saved.length && seed.length) store.addCheckup(seed[0]);   // 처음 설문 결과를 첫 점이 되게 남긴다
+  const at = new Date().toISOString();
+  store.addCheckup({ at, answers: { ...answers }, lifespanYears: r.lifespanYears });
+  justChanged = checkupMode;
+  checkupMode = false;
   saveProfile({
     ...draft, method: 'survey', lifespanYears: r.lifespanYears, endDateISO: r.endDate.toISOString(),
-    survey: { answers, adjustYears: r.adjustYears, baseYears: r.baseYears, at: new Date().toISOString() },
+    survey: { answers, adjustYears: r.adjustYears, baseYears: r.baseYears, at },
   });
   show('main');
+}
+
+function startCheckup() {
+  const p = store.getProfile();
+  if (!p) return show('setup');
+  draft = { name: p.name, birthISO: p.birthISO, birthTimeKnown: p.birthTimeKnown, sex: p.sex };
+  const last = lastCheckup(history(p, store.getCheckups()));
+  answers = last ? structuredClone(last.answers) : {};
+  checkupMode = true;
+  qIndex = 0;
+  renderQuestion();
+  show('survey');
 }
 
 /* ---------- 메인 ---------- */
@@ -202,10 +262,31 @@ function startClock() {
   const p = store.getProfile();
   if (!p) return show('setup');
   $('greeting').textContent = `${p.name}님에게 남은 시간`;
+  renderBanner(p);
   renderQuote();
   renderToday();
   tick();
   timer = setInterval(tick, 1000);
+}
+
+function renderBanner(p) {
+  const box = $('checkup-banner'), text = $('checkup-banner-text'), btn = $('checkup-banner-btn');
+  if (justChanged) {
+    text.textContent = '기대수명이 바뀌었습니다. 위젯에도 반영하세요.';
+    btn.textContent = '위젯 값 복사';
+    btn.onclick = async () => { text.textContent = await copyWidget(); btn.hidden = true; justChanged = false; };
+    btn.hidden = false; box.hidden = false;
+    return;
+  }
+  const list = history(p, store.getCheckups());
+  if (isCheckupDue(list, new Date())) {
+    text.textContent = list.length ? '생활습관 점검할 때입니다 · 5문항, 1분' : '생활습관 점검으로 기대수명을 측정하세요 · 5문항, 1분';
+    btn.textContent = '점검하기';
+    btn.onclick = startCheckup;
+    btn.hidden = false; box.hidden = false;
+    return;
+  }
+  box.hidden = true;
 }
 
 function stopClock() {
@@ -340,6 +421,42 @@ function renderSettings() {
   a.textContent = LIFETABLE_SOURCE.label;
   a.href = LIFETABLE_SOURCE.url;
   setStatus('');
+  renderTrend(p);
+}
+
+// 기대수명 변화 그래프: 점검 한 번에 점 하나, 시간 축은 실제 날짜 간격.
+function renderTrend(p) {
+  const list = [...history(p, store.getCheckups())].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const svg = $('lifespan-chart'), table = $('lifespan-table');
+  const ymd = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'numeric', day: 'numeric' });
+  const next = nextCheckupDate(list);
+  $('checkup-next').textContent = !list.length ? '아직 점검 기록이 없습니다. 점검을 하면 여기에 변화가 쌓입니다.'
+    : isCheckupDue(list, new Date()) ? '지금 점검할 때입니다.' : `다음 점검: ${ymd.format(next)}`;
+  const NS = 'http://www.w3.org/2000/svg', el = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
+  svg.replaceChildren(svg.querySelector('title'));
+  table.replaceChildren(...list.map(c => { const li = document.createElement('li'); li.textContent = `${ymd.format(new Date(c.at))}: ${c.lifespanYears.toFixed(1)}세`; return li; }));
+  svg.hidden = !list.length;
+  if (!list.length) return;
+  const W = 320, H = 150, L = 8, R = 52, T = 16, B = 26;
+  const ys = list.map(c => c.lifespanYears), lo = Math.min(...ys), hi = Math.max(...ys), pad = Math.max(0.5, (hi - lo) * 0.15);
+  const t0 = Date.parse(list[0].at), t1 = Date.parse(list[list.length - 1].at);
+  const x = t => (t1 === t0 ? (L + W - R) / 2 : L + (t - t0) / (t1 - t0) * (W - L - R));
+  const y = v => T + (hi + pad - v) / (hi - lo + 3 * pad) * (H - T - B);   // 아래쪽 여백을 넓게: 첫 값 글자가 선 아래 들어갈 자리
+  svg.append(el('line', { class: 'axis', x1: L, x2: W - R, y1: H - B, y2: H - B }));
+  if (list.length > 1) svg.append(el('path', { class: 'line', d: list.map((c, i) => `${i ? 'L' : 'M'}${x(Date.parse(c.at)).toFixed(1)} ${y(c.lifespanYears).toFixed(1)}`).join(' ') }));
+  for (const c of list) {
+    const cx = x(Date.parse(c.at)), cy = y(c.lifespanYears);
+    const g = el('g', {});
+    g.append(el('title', {}, `${ymd.format(new Date(c.at))} · ${c.lifespanYears.toFixed(1)}세`), el('circle', { class: 'hit', cx, cy, r: 14 }), el('circle', { class: 'dot', cx, cy, r: 5 }));
+    svg.append(g);
+  }
+  const last = list[list.length - 1], first = list[0];
+  svg.append(el('text', { class: 'value', x: x(Date.parse(last.at)) + 10, y: y(last.lifespanYears) + 4 }, `${last.lifespanYears.toFixed(1)}세`));
+  const up = list.length > 1 && list[1].lifespanYears >= first.lifespanYears;   // 선이 올라가면 첫 값은 점 아래, 내려가면 점 위
+  if (list.length > 1) svg.append(el('text', { x: x(t0), y: y(first.lifespanYears) + (up ? 20 : -12) }, `${first.lifespanYears.toFixed(1)}세`));
+  const md = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: '2-digit', month: 'numeric' });
+  svg.append(el('text', { x: x(t0), y: H - 8, 'text-anchor': list.length > 1 ? 'start' : 'middle' }, md.format(new Date(t0))));
+  if (list.length > 1) svg.append(el('text', { x: x(t1), y: H - 8, 'text-anchor': 'end' }, md.format(new Date(t1))));
 }
 
 function exportBackup() {
@@ -365,14 +482,16 @@ async function importBackup(e) {
   if (r.ok) { renderSettings(); setStatus('백업을 불러왔습니다.'); }
 }
 
+async function copyWidgetToStatus() { setStatus(await copyWidget()); }
+
 async function copyWidget() {
   const p = store.getProfile();
   const value = JSON.stringify({ name: p.name, birth: p.birthISO, end: p.endDateISO });
   try {
     await navigator.clipboard.writeText(value);
-    setStatus('위젯용 값을 복사했습니다. 위젯을 바꿀 때 붙여 넣으세요.');
+    return '위젯용 값을 복사했습니다. 홈 화면 위젯의 연필 버튼을 눌러 붙여 넣으세요.';
   } catch {
-    setStatus(`복사하지 못했습니다. 이 값을 직접 옮겨 적으세요: ${value}`);
+    return `복사하지 못했습니다. 이 값을 직접 옮겨 적으세요: ${value}`;
   }
 }
 
@@ -382,7 +501,9 @@ function bind() {
   $('setup-form').addEventListener('submit', onSetupSubmit);
   for (const r of document.querySelectorAll('input[name=method]')) r.addEventListener('change', toggleManual);
   $('survey-back').addEventListener('click', () => {
-    if (qIndex === 0) { fillSetup(store.getProfile()); show('setup'); } else { qIndex--; renderQuestion(); }
+    if (qIndex > 0) { qIndex--; renderQuestion(); }
+    else if (checkupMode) { checkupMode = false; show('main'); }
+    else { fillSetup(store.getProfile()); show('setup'); }
   });
   $('result-accept').addEventListener('click', acceptResult);
   $('result-retry').addEventListener('click', () => { qIndex = 0; renderQuestion(); show('survey'); });
@@ -395,7 +516,8 @@ function bind() {
   $('edit-profile').addEventListener('click', () => { fillSetup(store.getProfile()); show('setup'); });
   $('export-backup').addEventListener('click', exportBackup);
   $('import-backup').addEventListener('change', importBackup);
-  $('copy-widget').addEventListener('click', copyWidget);
+  $('copy-widget').addEventListener('click', copyWidgetToStatus);
+  $('start-checkup').addEventListener('click', startCheckup);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && timer) tick(); });
 }
 

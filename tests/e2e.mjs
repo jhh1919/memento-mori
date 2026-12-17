@@ -124,6 +124,67 @@ try {
     assert.notEqual(await page.getAttribute('#countdown', 'data-ms'), before);
   });
 
+  await step('생활습관 점검: 지난 답이 미리 골라져 있고, 결과에 이전→이번과 습관 효과, 그래프에 점 2개', async () => {
+    await page.click('#open-settings');
+    await page.click('#start-checkup');
+    await page.locator('#survey').waitFor({ state: 'visible' });
+    assert.match(await page.textContent('#survey-step'), /최근 3개월/);
+    for (let i = 0; i < 5; i++) {
+      if (await page.locator('#survey input[name=height]').count()) {
+        assert.equal(await page.inputValue('#survey input[name=height]'), '175');
+        await page.click('#survey .primary');
+      } else {
+        const q = await page.textContent('#survey-question');
+        assert.equal(await page.locator('#survey .option[aria-pressed=true]').count(), 1, '미리 골라진 답: ' + q);
+        if (/운동|활동/.test(q)) await page.locator('#survey .option:not(.unknown)').last().click();
+        else await page.locator('#survey .option[aria-pressed=true]').click();
+      }
+    }
+    await page.locator('#result').waitFor({ state: 'visible' });
+    const cmp = await page.textContent('#result-compare');
+    assert.match(cmp, /세 → .*세/);
+    assert.match(cmp, /습관이 바꾼 몫/);
+    assert.match(cmp, /운동|활동/);
+    await page.screenshot({ path: SHOTS + '4-checkup-result.png', fullPage: true });
+    await page.click('#result-accept');
+    await page.locator('#main').waitFor({ state: 'visible' });
+    assert.match(await page.textContent('#checkup-banner'), /위젯/);
+    await page.click('#open-settings');
+    assert.equal(await page.locator('#lifespan-chart circle.dot').count(), 2);
+    assert.match(await page.textContent('#checkup-next'), /다음 점검/);
+    await page.screenshot({ path: SHOTS + '5-settings-chart.png', fullPage: true });
+    await page.click('#settings [data-go=main]');
+  });
+
+  await step('3개월이 지나면 메인에 점검 안내가 뜬다', async () => {
+    const c3 = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul', locale: 'ko-KR', serviceWorkers: 'block' });
+    const p3 = await c3.newPage();
+    p3.setDefaultTimeout(5000);
+    p3.on('pageerror', e => errors.push(e.message));
+    const t0 = new Date('2026-12-17T09:00:00+09:00').getTime();
+    await p3.clock.install({ time: t0 });
+    await p3.goto(URL_);
+    await p3.fill('input[name=name]', '디보트');
+    await p3.fill('input[name=birthDate]', '1979-03-15');
+    await p3.check('input[name=sex][value=M]');
+    await p3.check('input[name=method][value=survey]');
+    await p3.click('#setup button[type=submit]');
+    for (let i = 0; i < 5; i++) {
+      if (await p3.locator('#survey input[name=height]').count()) { await p3.fill('#survey input[name=height]', '175'); await p3.fill('#survey input[name=weight]', '70'); await p3.click('#survey .primary'); }
+      else await p3.locator('#survey .option').first().click();
+    }
+    await p3.click('#result-accept');
+    await p3.locator('#main').waitFor({ state: 'visible' });
+    assert.equal(await p3.isVisible('#checkup-banner'), false, '방금 점검했으면 안내 없음');
+    await p3.clock.setSystemTime(t0 + 92 * 86400000);
+    await p3.reload();
+    await p3.locator('#main').waitFor({ state: 'visible' });
+    assert.match(await p3.textContent('#checkup-banner'), /점검할 때/);
+    await p3.click('#checkup-banner button');
+    await p3.locator('#survey').waitFor({ state: 'visible' });
+    await c3.close();
+  });
+
   await step('비행기 모드(오프라인)에서도 메인과 명언', async () => {
     await page.evaluate(() => Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(() => no(new Error('서비스워커 없음')), 5000))]));
     await page.reload();

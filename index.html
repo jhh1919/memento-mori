@@ -61,7 +61,8 @@
 
 <!-- 설문 결과 -->
 <section id="result" hidden>
-  <p class="step">측정 결과</p>
+  <p class="step" id="result-step">측정 결과</p>
+  <div class="compare" id="result-compare" hidden></div>
   <p class="big-age"><span id="result-age"></span><small>세</small></p>
   <p class="muted" id="result-base"></p>
   <table class="breakdown">
@@ -80,6 +81,11 @@
     <p id="greeting"></p>
     <button class="icon" type="button" id="open-settings">설정</button>
   </header>
+
+  <div class="banner" id="checkup-banner" role="status" hidden>
+    <p id="checkup-banner-text"></p>
+    <button class="text" type="button" id="checkup-banner-btn"></button>
+  </div>
 
   <button class="countdown" type="button" id="countdown" aria-live="off" title="눌러서 표시 방식 바꾸기"></button>
 
@@ -129,12 +135,19 @@
   <button class="text back" type="button" data-go="main">돌아가기</button>
   <h2 class="question">설정</h2>
   <ul class="menu">
+    <li><button type="button" id="start-checkup">생활습관 점검하기 (3개월마다, 5문항)</button></li>
     <li><button type="button" id="edit-profile">이름·생년월일·기대수명 바꾸기</button></li>
     <li><button type="button" id="export-backup">백업 파일 내보내기</button></li>
     <li><label class="filebtn">백업 파일 불러오기<input type="file" id="import-backup" accept="application/json,.json"></label></li>
     <li><button type="button" id="copy-widget">위젯용 값 복사</button></li>
   </ul>
   <p class="hint" id="settings-status" role="status"></p>
+  <figure class="trend">
+    <figcaption>기대수명 변화</figcaption>
+    <p class="hint" id="checkup-next"></p>
+    <svg id="lifespan-chart" viewBox="0 0 320 150" role="img" aria-labelledby="trend-title"><title id="trend-title">생활습관 점검마다 측정한 기대수명</title></svg>
+    <ol class="sr-only" id="lifespan-table"></ol>
+  </figure>
   <div class="sources">
     <h3>계산 근거</h3>
     <p id="source-profile"></p>

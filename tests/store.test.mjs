@@ -93,3 +93,21 @@ test('importBackup: 프로필 값이 손상되면 거절하고 기존 데이터 
   }
   assert.deepEqual(s.getProfile(), good);
 });
+
+test('점검 기록: 저장·조회·백업 포함, 예전 백업(기록 없음)도 받는다', () => {
+  const s = createStore(fakeStorage());
+  assert.deepEqual(s.getCheckups(), []);
+  const c = { at: '2026-12-16T12:00:00Z', answers: { smoking: 'never' }, lifespanYears: 82.5 };
+  s.addCheckup(c);
+  assert.deepEqual(s.getCheckups(), [c]);
+  const b = JSON.parse(s.exportBackup());
+  assert.deepEqual(b.checkups, [c]);
+  const good = { name: '디보트', birthISO: '1980-01-01T00:00:00+09:00', endDateISO: '2060-01-01T00:00:00.000Z', lifespanYears: 80, method: 'manual' };
+  const s2 = createStore(fakeStorage());
+  assert.equal(s2.importBackup(JSON.stringify({ ...b, profile: good })).ok, true);
+  assert.deepEqual(s2.getCheckups(), [c]);
+  const old = { app: 'memento-mori', version: 1, profile: good, journal: [], settings: {} };
+  assert.equal(s2.importBackup(JSON.stringify(old)).ok, true);
+  assert.deepEqual(s2.getCheckups(), []);
+  assert.equal(s2.importBackup(JSON.stringify({ ...old, checkups: [{ at: 'x', lifespanYears: 'y' }] })).ok, false);
+});

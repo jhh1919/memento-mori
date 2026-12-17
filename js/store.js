@@ -13,12 +13,17 @@ function validProfile(p) {
     && Number.isFinite(p.lifespanYears) && ['manual', 'survey'].includes(p.method);
 }
 
+function validCheckup(c) {
+  return c && typeof c === 'object' && Number.isFinite(Date.parse(c.at)) && Number.isFinite(c.lifespanYears) && c.answers && typeof c.answers === 'object';
+}
+
 function validBackup(o) {
   if (!o || typeof o !== 'object' || Array.isArray(o)) return '백업 파일 형식이 아닙니다.';
   if (o.app !== 'memento-mori' || o.version !== 1) return '메멘토 모리 백업 파일이 아닙니다.';
   if (!validProfile(o.profile)) return '프로필 정보가 손상되었습니다.';
   if (!Array.isArray(o.journal) || !o.journal.every(e => e && /^\d{4}-\d{2}-\d{2}$/.test(e.date) && typeof e.text === 'string' && Number.isFinite(e.daysLeft))) return '기록 정보가 손상되었습니다.';
   if (!o.settings || typeof o.settings !== 'object' || Array.isArray(o.settings)) return '설정 정보가 손상되었습니다.';
+  if (o.checkups !== undefined && !(Array.isArray(o.checkups) && o.checkups.every(validCheckup))) return '점검 기록이 손상되었습니다.';
   return null;
 }
 
@@ -40,11 +45,13 @@ export function createStore(storage) {
       write('journal', list);
     },
     getTodayEntry: now => read('journal', []).find(e => e.date === todayKST(now)) || null,
+    getCheckups: () => read('checkups', []),
+    addCheckup(c) { const list = read('checkups', []); list.push(c); write('checkups', list); },
     getSetting: (k, fallback) => read('settings', {})[k] ?? fallback,
     setSetting(k, v) { const s = read('settings', {}); s[k] = v; write('settings', s); },
     exportBackup: () => JSON.stringify({
       app: 'memento-mori', version: 1, exportedAt: new Date().toISOString(),
-      profile: api.getProfile(), journal: read('journal', []), settings: read('settings', {}),
+      profile: api.getProfile(), journal: read('journal', []), settings: read('settings', {}), checkups: read('checkups', []),
     }, null, 2),
     importBackup(json) {
       let o;
@@ -54,6 +61,7 @@ export function createStore(storage) {
       write('profile', o.profile);
       write('journal', o.journal);
       write('settings', o.settings);
+      write('checkups', o.checkups ?? []);
       return { ok: true };
     },
   };
