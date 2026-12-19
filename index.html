@@ -17,7 +17,7 @@
 <!-- 처음 설정 / 프로필 수정 -->
 <section id="setup" hidden>
   <h1 class="title" translate="no">Memento mori</h1>
-  <p class="lead">남은 시간을 계산하려면 세 가지가 필요합니다.</p>
+  <p class="lead">남은 시간을 계산할 정보를 입력하세요.</p>
   <form id="setup-form" novalidate>
     <label class="field">이름 또는 별명
       <input name="name" autocomplete="nickname" maxlength="20" required>
@@ -66,7 +66,7 @@
   <p class="big-age"><span id="result-age"></span><small>세</small></p>
   <p class="muted" id="result-base"></p>
   <table class="breakdown">
-    <caption>항목별로 늘거나 준 기간</caption>
+    <caption>같은 나이·성별 한국인 평균과 비교해 늘거나 준 기간</caption>
     <tbody id="result-rows"></tbody>
   </table>
   <p class="note" id="result-note"></p>
@@ -87,22 +87,26 @@
     <button class="text" type="button" id="checkup-banner-btn"></button>
   </div>
 
-  <button class="countdown" type="button" id="countdown" aria-live="off" title="눌러서 표시 방식 바꾸기"></button>
-
-  <figure class="ring" aria-label="살아온 비율">
+  <div class="dial">
     <svg viewBox="0 0 240 240" aria-hidden="true">
-      <circle class="ring-rest" cx="120" cy="120" r="108"/>
-      <circle class="ring-lived" id="ring-lived" cx="120" cy="120" r="108"/>
+      <circle class="ring-rest" cx="120" cy="120" r="116"/>
+      <circle class="ring-lived" id="ring-lived" cx="120" cy="120" r="116"/>
     </svg>
-    <figcaption>
-      <span class="pct" id="pct"></span>
-      <span class="pct-label">지나간 삶</span>
-    </figcaption>
-  </figure>
+    <div class="dial-inner">
+      <button class="countdown" type="button" id="countdown" aria-live="off" title="눌러서 표시 방식 바꾸기"></button>
+      <p class="lived"><span class="pct-label">지나간 삶</span> <span class="pct" id="pct"></span></p>
+    </div>
+  </div>
 
-  <dl class="days">
-    <div><dt>살아온 날</dt><dd id="days-lived"></dd></div>
-    <div><dt>남은 날</dt><dd id="days-left"></dd></div>
+  <div class="formats" role="group" aria-label="남은 시간 표시 방식">
+    <button type="button" data-format="dhms">일 단위</button>
+    <button type="button" data-format="ymdhms">년·월·일</button>
+    <button type="button" data-format="sec">초 단위</button>
+  </div>
+
+  <dl class="facts">
+    <div><dt>지금 나이</dt><dd id="age-now"></dd></div>
+    <div><dt>기대수명</dt><dd id="lifespan-years"></dd></div>
   </dl>
 
   <blockquote class="quote" id="quote">
@@ -119,7 +123,7 @@
     </div>
     <p class="hint" id="today-status" role="status"></p>
   </form>
-  <button class="text" type="button" id="open-journal">지난 기록 보기</button>
+  <button class="text more" type="button" id="open-journal">지난 기록 보기</button>
 </section>
 
 <!-- 기록 목록 -->

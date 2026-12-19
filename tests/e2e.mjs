@@ -116,7 +116,7 @@ try {
       }
     }
     await page.locator('#result').waitFor({ state: 'visible' });
-    assert.ok(await page.locator('#result-rows a[href^="https://"]').count() >= 1);
+    assert.ok(await page.locator('#result a[href^="https://"]').count() >= 1);
     assert.match(await page.textContent('#result'), /통계에 기반한 추정치이며 의학적 진단이 아닙니다\./);
     await page.screenshot({ path: SHOTS + '3-result.png', fullPage: true });
     await page.click('#result-accept');
@@ -252,6 +252,78 @@ try {
     await p2.clock.runFor(20000);
     assert.equal(await p2.inputValue('#today-text'), '');
     await c2.close();
+  });
+
+  await step('디자인 보완 12개', async () => {
+    const c4 = await browser.newContext({ viewport: { width: 360, height: 740 }, timezoneId: 'Asia/Seoul', locale: 'ko-KR', serviceWorkers: 'block' });
+    const p4 = await c4.newPage();
+    p4.setDefaultTimeout(5000);
+    p4.on('pageerror', e => errors.push(e.message));
+    await p4.goto(URL_);
+    // 10. 첫 설정 문구와 안내 글 줄바꿈
+    assert.doesNotMatch(await p4.textContent('#setup .lead'), /세 가지/, '10. 입력칸 수와 안 맞는 문구');
+    assert.equal(await p4.$eval('#setup .field .hint', e => getComputedStyle(e).display), 'block', '10. 안내 글은 제목 아래 줄');
+    await p4.fill('input[name=name]', '디보트');
+    await p4.fill('input[name=birthDate]', '1979-11-24');
+    await p4.check('input[name=sex][value=M]');
+    await p4.click('#setup button[type=submit]');
+    await p4.locator('#survey').waitFor({ state: 'visible' });
+    const back = await p4.$eval('#survey-back', e => e.getBoundingClientRect().height);
+    assert.ok(back >= 44, '5. 이전 질문 높이 ' + back);
+    for (let i = 0; i < 5; i++) {
+      if (await p4.locator('#survey input[name=height]').count()) { await p4.fill('#survey input[name=height]', '175'); await p4.fill('#survey input[name=weight]', '72'); await p4.click('#survey .primary'); }
+      else await p4.locator('#survey .option').nth(1).click();
+    }
+    await p4.locator('#result').waitFor({ state: 'visible' });
+    // 4. 출처는 한 번, "평균 대비" 설명
+    assert.equal(await p4.locator('#result a[href^="https://"]').count(), 1, '4. 같은 출처 반복');
+    assert.match(await p4.textContent('#result .breakdown caption'), /평균/, '4. 평균 대비 설명');
+    await p4.click('#result-accept');
+    await p4.locator('#main').waitFor({ state: 'visible' });
+    // 1. 주인공은 원 안의 카운트다운 하나
+    const box = await p4.$eval('.dial', e => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; });
+    for (const f of ['dhms', 'ymdhms', 'sec']) {
+      await p4.click(`.formats [data-format=${f}]`);
+      assert.equal(await p4.getAttribute('#countdown', 'data-format'), f, '7. 형식 버튼');
+      assert.equal(await p4.getAttribute(`.formats [data-format=${f}]`, 'aria-pressed'), 'true', '7. 고른 형식 표시');
+      const out = await p4.$$eval('#countdown .num, #countdown .unit', (els, b) => els.filter(e => { const r = e.getBoundingClientRect(); return r.left < b.l || r.right > b.r || r.top < b.t || r.bottom > b.b; }).length, box);
+      assert.equal(out, 0, '1. 원 밖으로 나간 숫자 (' + f + ')');
+    }
+    const big = await p4.$eval('#countdown .num', e => parseFloat(getComputedStyle(e).fontSize));
+    const pct = await p4.$eval('#pct', e => parseFloat(getComputedStyle(e).fontSize));
+    assert.ok(big > pct * 1.5, `1. 카운트다운(${big}px)이 %(${pct}px)보다 확실히 커야`);
+    // 2. 중복 제거: 인사말에 "남은 시간" 없음, 남은 날 칸 대신 나이·기대수명
+    assert.doesNotMatch(await p4.textContent('#greeting'), /남은 시간/, '2. 인사말 중복');
+    assert.equal(await p4.locator('#days-left').count(), 0, '2. 남은 날 중복 칸');
+    assert.match(await p4.textContent('#age-now'), /^\d+\.\d세$/);
+    assert.match(await p4.textContent('#lifespan-years'), /^\d+\.\d세$/);
+    // 5. 누르는 곳 44px 이상
+    for (const sel of ['#open-settings', '#open-journal', '.formats button']) {
+      const h = await p4.$eval(sel, e => e.getBoundingClientRect().height);
+      assert.ok(h >= 44, `5. ${sel} 높이 ${h}`);
+    }
+    // 6. 설명 글씨 14px 이상
+    for (const sel of ['.pct-label', '.facts dt', '.quote footer', '.today label', '.countdown .label']) {
+      const fs = await p4.$eval(sel, e => parseFloat(getComputedStyle(e).fontSize));
+      assert.ok(fs >= 14, `6. ${sel} ${fs}px`);
+    }
+    // 11. 앱 버튼은 밑줄 없음
+    for (const sel of ['#open-settings', '#open-journal']) assert.match(await p4.$eval(sel, e => getComputedStyle(e).textDecorationLine), /none/, '11. ' + sel);
+    // 8. 작은 폰에서도 오늘의 생각 제목이 첫 화면 가까이 (스크롤 한 번 이내)
+    const todayTop = await p4.$eval('#today-form', e => e.getBoundingClientRect().top);
+    assert.ok(todayTop < 740 * 1.6, '8. 오늘의 생각 위치 ' + todayTop);
+    // 3. 날짜 마침표 중복 / 9. 점 하나면 그래프 대신 안내
+    await p4.click('#open-settings');
+    assert.doesNotMatch(await p4.textContent('#settings'), /\.\./, '3. 마침표 두 번');
+    assert.equal(await p4.isVisible('#lifespan-chart'), false, '9. 점 하나 그래프');
+    assert.match(await p4.textContent('#checkup-next'), /한 번 더/, '9. 안내 문구');
+    const bh = await p4.$eval('#settings [data-go=main]', e => e.getBoundingClientRect().height);
+    assert.ok(bh >= 44, '5. 돌아가기 높이 ' + bh);
+    // 12. 생활습관 점검에서 지난 답은 흰 바탕
+    await p4.click('#start-checkup');
+    const bg = await p4.$eval('#survey .option[aria-pressed=true]', e => getComputedStyle(e).backgroundColor);
+    assert.equal(bg, 'rgb(255, 255, 255)', '12. 고른 답 표시');
+    await c4.close();
   });
 
   await step('페이지 오류 없음', async () => {

@@ -167,10 +167,7 @@ function renderResult() {
     td1.innerHTML = '';
     td1.append(document.createTextNode(FACTORS[b.id].label.split(' (')[0]));
     const small = document.createElement('small');
-    small.append(document.createTextNode(answer), document.createElement('br'));
-    const a = document.createElement('a');
-    a.href = b.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = b.source;
-    small.append(a);
+    small.textContent = answer;
     td1.append(small);
     const td2 = document.createElement('td');
     td2.textContent = `${signed(b.years)}년`;
@@ -179,8 +176,11 @@ function renderResult() {
   }
   const sum = r.breakdown.reduce((s, b) => s + b.years, 0);
   const capped = Math.abs(sum - r.adjustYears) > 0.05;
-  $('result-note').textContent = '기준: 국가데이터처 2025년 생명표. 생활습관 효과는 미국 의료인 12만 명을 30년 넘게 추적한 연구의 위험비로 계산했습니다.'
-    + (capped ? ` 항목들이 서로 겹치므로 합계는 ${signed(r.adjustYears)}년으로 조정했습니다.` : '');
+  const note = $('result-note');
+  note.textContent = '기준: 국가데이터처 2025년 생명표. 생활습관 효과는 미국 의료인 12만 명을 30년 넘게 추적한 연구의 위험비로 계산했습니다.'
+    + (capped ? ` 항목들이 서로 겹치므로 합계는 ${signed(r.adjustYears)}년으로 조정했습니다.` : '') + ' 출처: ';
+  const src = r.breakdown.find(b => b.url);   // 항목 모두 같은 연구라 출처는 한 번만
+  if (src) { const a = document.createElement('a'); a.href = src.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = src.source; note.append(a); }
 }
 
 // 점검 결과: 지난 기대수명 → 이번, 습관이 바꾼 몫과 시간이 지나며 바뀐 몫.
@@ -261,7 +261,7 @@ function startClock() {
   stopClock();
   const p = store.getProfile();
   if (!p) return show('setup');
-  $('greeting').textContent = `${p.name}님에게 남은 시간`;
+  $('greeting').textContent = `${p.name}님`;
   renderBanner(p);
   renderQuote();
   renderToday();
@@ -297,6 +297,8 @@ function stopClock() {
 function unitHTML(parts) {
   return parts.map(([n, u]) => `<span class="num">${n}</span><span class="unit">${u}</span>`).join('');
 }
+// 원 안에 두 줄: 큰 줄(일·년월일·초)과 작은 줄(시·분·초).
+const lines = (big, small) => `<span class="line">${unitHTML(big)}</span>` + (small ? `<span class="line sub">${unitHTML(small)}</span>` : '');
 const pad = n => String(n).padStart(2, '0');
 
 function tick() {
@@ -314,30 +316,32 @@ function tick() {
   let html;
   if (fmt === 'ymdhms') {
     const t = r.overtime ? formatYMDHMS(end, now) : formatYMDHMS(now, end, { anchor: 'to' });
-    html = unitHTML([[t.y, '년'], [t.mo, '개월'], [t.d, '일'], [pad(t.h), '시간'], [pad(t.m), '분'], [pad(t.s), '초']]);
+    html = lines([[t.y, '년'], [t.mo, '개월'], [t.d, '일']], [[pad(t.h), '시간'], [pad(t.m), '분'], [pad(t.s), '초']]);
   } else if (fmt === 'sec') {
-    html = unitHTML([[nf.format(formatSeconds(r.ms)), '초']]);
+    html = lines([[nf.format(formatSeconds(r.ms)), '초']]);
   } else {
     const t = formatDHMS(r.ms);
-    html = unitHTML([[nf.format(t.d), '일'], [pad(t.h), '시간'], [pad(t.m), '분'], [pad(t.s), '초']]);
+    html = lines([[nf.format(t.d), '일']], [[pad(t.h), '시간'], [pad(t.m), '분'], [pad(t.s), '초']]);
   }
   const label = r.overtime ? '덤으로 받은 시간 +' : '남은 시간';
-  el.classList.toggle('long', fmt === 'ymdhms');
+  el.classList.toggle('long', fmt !== 'dhms');
+  for (const b of document.querySelectorAll('.formats button')) b.setAttribute('aria-pressed', String(b.dataset.format === fmt));
   el.innerHTML = `<span class="label">${label}</span><span class="parts">${html}</span>`;
   el.setAttribute('aria-label', `${label} ${el.textContent.replace(label, '')}. 눌러서 표시 방식 바꾸기`);
 
   const pct = percentLived(birth, end, now);
   $('pct').textContent = `${pct}%`;
-  const c = 2 * Math.PI * 108;
+  const c = 2 * Math.PI * 116;
   const ring = $('ring-lived');
   ring.style.strokeDasharray = `${c}`;
   ring.style.strokeDashoffset = `${c * (1 - pct / 100)}`;
-  $('days-lived').textContent = `${nf.format(Math.floor((now - birth) / DAY))}일`;
-  $('days-left').textContent = r.overtime ? '0일' : `${nf.format(Math.floor(r.ms / DAY))}일`;
+  $('age-now').textContent = `${((now - birth) / (365.2425 * DAY)).toFixed(1)}세`;
+  $('lifespan-years').textContent = `${p.lifespanYears.toFixed(1)}세`;
 
   if (el.dataset.day !== todayKST(now)) { el.dataset.day = todayKST(now); renderQuote(); renderToday(); $('today-status').textContent = ''; }
 }
 
+function setFormat(f) { store.setSetting('format', f); tick(); }
 function cycleFormat() {
   const cur = store.getSetting('format', 'dhms');
   store.setSetting('format', FORMATS[(FORMATS.indexOf(cur) + 1) % FORMATS.length]);
@@ -416,7 +420,7 @@ function setStatus(msg) { $('settings-status').textContent = msg; }
 function renderSettings() {
   const p = store.getProfile();
   const end = new Date(p.endDateISO);
-  $('source-profile').textContent = `기대수명 ${p.lifespanYears.toFixed(1)}세 (${p.method === 'survey' ? '설문 측정' : '직접 입력'}), 예상 마지막 날 ${end.toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}.`;
+  $('source-profile').textContent = `기대수명 ${p.lifespanYears.toFixed(1)}세 (${p.method === 'survey' ? '설문 측정' : '직접 입력'}), 예상 마지막 날 ${end.toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}`;
   const a = $('src-lifetable');
   a.textContent = LIFETABLE_SOURCE.label;
   a.href = LIFETABLE_SOURCE.url;
@@ -431,12 +435,13 @@ function renderTrend(p) {
   const ymd = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'numeric', day: 'numeric' });
   const next = nextCheckupDate(list);
   $('checkup-next').textContent = !list.length ? '아직 점검 기록이 없습니다. 점검을 하면 여기에 변화가 쌓입니다.'
-    : isCheckupDue(list, new Date()) ? '지금 점검할 때입니다.' : `다음 점검: ${ymd.format(next)}`;
+    : (isCheckupDue(list, new Date()) ? '지금 점검할 때입니다.' : `다음 점검: ${ymd.format(next)}`)
+      + (list.length === 1 ? ' 점검을 한 번 더 하면 변화가 선으로 보입니다.' : '');
   const NS = 'http://www.w3.org/2000/svg', el = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
   svg.replaceChildren(svg.querySelector('title'));
   table.replaceChildren(...list.map(c => { const li = document.createElement('li'); li.textContent = `${ymd.format(new Date(c.at))}: ${c.lifespanYears.toFixed(1)}세`; return li; }));
-  svg.hidden = !list.length;
-  if (!list.length) return;
+  svg.toggleAttribute('hidden', list.length < 2);   // SVG에는 hidden 속성값이 없어 직접 붙인다. 점 하나로는 변화가 안 보이므로 그래프를 그리지 않는다
+  if (list.length < 2) return;
   const W = 320, H = 150, L = 8, R = 52, T = 16, B = 26;
   const ys = list.map(c => c.lifespanYears), lo = Math.min(...ys), hi = Math.max(...ys), pad = Math.max(0.5, (hi - lo) * 0.15);
   const t0 = Date.parse(list[0].at), t1 = Date.parse(list[list.length - 1].at);
@@ -454,9 +459,9 @@ function renderTrend(p) {
   svg.append(el('text', { class: 'value', x: x(Date.parse(last.at)) + 10, y: y(last.lifespanYears) + 4 }, `${last.lifespanYears.toFixed(1)}세`));
   const up = list.length > 1 && list[1].lifespanYears >= first.lifespanYears;   // 선이 올라가면 첫 값은 점 아래, 내려가면 점 위
   if (list.length > 1) svg.append(el('text', { x: x(t0), y: y(first.lifespanYears) + (up ? 20 : -12) }, `${first.lifespanYears.toFixed(1)}세`));
-  const md = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: '2-digit', month: 'numeric' });
-  svg.append(el('text', { x: x(t0), y: H - 8, 'text-anchor': list.length > 1 ? 'start' : 'middle' }, md.format(new Date(t0))));
-  if (list.length > 1) svg.append(el('text', { x: x(t1), y: H - 8, 'text-anchor': 'end' }, md.format(new Date(t1))));
+  const ym = t => { const d = new Date(t + 9 * 3600000); return `${d.getUTCFullYear()}.${d.getUTCMonth() + 1}`; };   // 한국 시각 기준 2026.12
+  svg.append(el('text', { x: x(t0), y: H - 8, 'text-anchor': 'start' }, ym(t0)));
+  svg.append(el('text', { x: x(t1), y: H - 8, 'text-anchor': 'end' }, ym(t1)));
 }
 
 function exportBackup() {
@@ -508,6 +513,7 @@ function bind() {
   $('result-accept').addEventListener('click', acceptResult);
   $('result-retry').addEventListener('click', () => { qIndex = 0; renderQuestion(); show('survey'); });
   $('countdown').addEventListener('click', cycleFormat);
+  for (const b of document.querySelectorAll('.formats button')) b.addEventListener('click', () => setFormat(b.dataset.format));
   $('today-form').addEventListener('submit', onTodaySubmit);
   $('today-text').addEventListener('input', e => { $('today-count').textContent = `${e.target.value.length} / ${MAX_JOURNAL}`; $('today-status').textContent = ''; });
   $('open-journal').addEventListener('click', () => { renderJournal(); show('journal'); });
