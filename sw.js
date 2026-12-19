@@ -1,6 +1,6 @@
 // 오프라인 캐시. 앱 파일은 캐시 우선, 명언 목록은 네트워크 우선(새 명언이 바로 반영되도록).
 // 앱 파일을 바꿔 올릴 때는 VERSION을 올린다.
-const VERSION = 'mm-v7';
+const VERSION = 'mm-v8';
 const APP_FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/time.js', 'js/survey.js', 'js/store.js', 'js/quotes.js', 'js/lifetable.js', 'js/checkup.js',

@@ -1,6 +1,6 @@
 // 메멘토 모리 위젯: 남은 날, 살아온 비율 막대, 오늘의 명언. 값은 웹앱 설정의 "위젯용 값 복사"로 붙여 넣는다.
 const M = Modifier, P = ColorProvider, { Normal, SemiBold, Bold } = FontWeight, middle = Alignment.CenterVertically;
-const K = { ground: P("#000000", "#000000"), ink: P("#FFFFFF", "#FFFFFF"), soft: P("#8A8A8A", "#8A8A8A"), track: P("#3A3A3A", "#3A3A3A"), box: P("#262626", "#262626") };
+const K = { ground: P("#1B2642", "#1B2642"), ink: P("#F4F2EE", "#F4F2EE"), soft: P("#A7B1C8", "#A7B1C8"), track: P("#36446A", "#36446A"), box: P("#25324F", "#25324F"), dawn: P("#FFB660", "#FFB660"), ash: P("#4A577A", "#4A577A") };
 const APP = "https://jhh1919.github.io/memento-mori/";
 const DAY = 86400000;
 
@@ -111,12 +111,12 @@ widget = {
     // 위젯용 값 붙여넣기(연필). 모든 크기, 모든 상태에서 같은 자리.
     const eb = W < 160 ? 36 : 40;
     const edit = FilledIconButton(M.size(eb), { onClick: action("set"), colors: IconButtonDefaults.filledIconButtonColors({ containerColor: K.box, contentColor: K.ink }) }, Icon("edit", M.size(20), { contentDescription: "위젯용 값 붙여넣기" }));
-    const head = Row(M.fillMaxWidth(), { verticalAlignment: middle }, say(title, 15, Normal, K.soft, M.weight(1)), edit);
+    const head = Row(M.fillMaxWidth(), { verticalAlignment: middle }, say(title, 15, Normal, K.dawn, M.weight(1)), edit);
 
-    // 살아온 비율 막대: 흰색이 지나간 삶, 회색이 남은 삶.
+    // 살아온 비율 막대: 새벽빛이 남은 삶, 그 위를 덮는 재색이 지나간 삶.
     const bh = f === "large" ? 10 : 6;
-    const bar = Box(M.fillMaxWidth().height(bh).background(K.track, RoundedCornerShape(bh / 2)).semantics({ contentDescription: p ? "삶의 " + pct + "% 지남" : "값 없음" }),
-      pct > 0 ? Box(M.fillMaxWidth(pct / 100).fillMaxHeight().background(K.ink, RoundedCornerShape(bh / 2))) : null);
+    const bar = Box(M.fillMaxWidth().height(bh).background(K.dawn, RoundedCornerShape(bh / 2)).semantics({ contentDescription: p ? "삶의 " + pct + "% 지남" : "값 없음" }),
+      pct > 0 ? Box(M.fillMaxWidth(pct / 100).fillMaxHeight().background(K.ash, RoundedCornerShape(bh / 2))) : null);
     const pctLine = say(p ? "살아온 " + pct.toFixed(1) + "%" : "웹앱에서 복사", 13, Normal, K.soft);
     const age = p ? Math.max(0, (now - birth) / (365.2425 * DAY)) : 0, yearsLeft = p ? Math.abs(end - now) / (365.2425 * DAY) : 0;
     // 값이 없을 때 큰 크기는 올해가 얼마나 지났는지를 보여 준다(서울 기준).
