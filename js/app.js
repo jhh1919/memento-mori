@@ -21,11 +21,48 @@ let qIndex = 0;
 let checkupMode = false;   // 3개월 생활습관 점검 중인가
 let justChanged = false;   // 방금 점검으로 기대수명이 바뀌었나(메인에 위젯 안내)
 
-function show(id) {
-  for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== id;
+/* ---------- 화면 이동 ----------
+   메인(처음이면 설정)이 맨 처음 자리(d=0)다. 다른 화면은 이동 기록을 하나씩 쌓아서
+   폰의 뒤로가기가 앱을 끄지 않고 이전 화면으로 돌아가게 한다.
+   (history라는 이름은 점검 기록 함수가 쓰므로 브라우저 기록은 window.history로 부른다.) */
+let depth = 0;
+const rootId = () => (store.getProfile() ? 'main' : 'setup');
+
+function render(id, dir) {
+  for (const s of document.querySelectorAll('main > section')) {
+    const on = s.id === id;
+    s.hidden = !on;
+    s.classList.remove('enter', 'back');
+    if (on && dir) { void s.offsetWidth; s.classList.add(dir); }   // 같은 효과를 다시 틀기 위해 한 번 비웠다가 붙인다
+  }
   window.scrollTo(0, 0);
   if (id === 'main') startClock(); else stopClock();
 }
+
+// 앞으로 가기: 메인이면 맨 처음 자리로 되감고, 아니면 기록을 하나 쌓는다.
+function show(id) {
+  if (id === 'main') return home();
+  depth++;
+  window.history.pushState({ id, d: depth }, '');
+  render(id, 'enter');
+}
+function home() {
+  if (depth > 0) window.history.go(-depth);   // popstate에서 메인을 그린다
+  else render(rootId(), 'back');
+}
+// 화면 안 "돌아가기"·"이전" 버튼: 쌓인 기록이 있으면 폰 뒤로가기와 똑같이 움직인다.
+function back(fallback) {
+  if (depth > 0) window.history.back();
+  else render(fallback, 'back');
+}
+const prepare = { settings: () => renderSettings(), journal: () => renderJournal(), survey: () => renderQuestion() };
+window.addEventListener('popstate', e => {
+  depth = e.state?.d ?? 0;
+  const id = depth === 0 ? rootId() : e.state.id;
+  if (id !== 'survey' && id !== 'result') checkupMode = false;   // 설문을 벗어나면 점검 모드도 끝
+  prepare[id]?.();
+  render(id, 'back');
+});
 
 /* ---------- 처음 설정 ---------- */
 
@@ -171,6 +208,7 @@ function renderResult() {
     td1.append(small);
     const td2 = document.createElement('td');
     td2.textContent = `${signed(b.years)}년`;
+    if (b.years > 0.05) td2.className = 'up';   // 늘어난 항목만 새벽빛
     tr.append(td1, td2);
     rows.append(tr);
   }
@@ -236,6 +274,7 @@ function acceptResult() {
   store.addCheckup({ at, answers: { ...answers }, lifespanYears: r.lifespanYears });
   justChanged = checkupMode;
   checkupMode = false;
+  buzz();
   saveProfile({
     ...draft, method: 'survey', lifespanYears: r.lifespanYears, endDateISO: r.endDate.toISOString(),
     survey: { answers, adjustYears: r.adjustYears, baseYears: r.baseYears, at },
@@ -245,7 +284,7 @@ function acceptResult() {
 
 function startCheckup() {
   const p = store.getProfile();
-  if (!p) return show('setup');
+  if (!p) return render('setup');
   draft = { name: p.name, birthISO: p.birthISO, birthTimeKnown: p.birthTimeKnown, sex: p.sex };
   const last = lastCheckup(history(p, store.getCheckups()));
   answers = last ? structuredClone(last.answers) : {};
@@ -260,7 +299,7 @@ function startCheckup() {
 function startClock() {
   stopClock();
   const p = store.getProfile();
-  if (!p) return show('setup');
+  if (!p) return render('setup');
   $('greeting').textContent = `${p.name}님`;
   renderBanner(p);
   renderQuote();
@@ -389,6 +428,12 @@ function onTodaySubmit(e) {
   try {
     store.saveToday(text, new Date(), daysLeftNow());
     status.textContent = '오늘의 생각을 저장했습니다.';
+    const btn = $('today-form').querySelector('button[type=submit]');
+    btn.textContent = '저장됨 ✓';
+    btn.classList.add('done');
+    clearTimeout(btn._t);
+    btn._t = setTimeout(() => { btn.textContent = '저장'; btn.classList.remove('done'); }, 1600);
+    buzz();
   } catch (err) {
     status.textContent = err.message;
   }
@@ -474,11 +519,28 @@ function exportBackup() {
   setStatus('백업 파일을 내보냈습니다. 다운로드 폴더를 확인하세요.');
 }
 
+// 의미 있는 순간(저장, 기대수명 변경)에만 짧게 진동한다. 진동을 지원하지 않는 폰은 그냥 넘어간다.
+function buzz() { try { navigator.vibrate?.(10); } catch { /* 무시 */ } }
+
+// 브라우저 기본 창 대신 앱과 같은 디자인의 확인 창.
+function askConfirm(text, okLabel) {
+  const d = $('confirm-dialog');
+  $('confirm-text').textContent = text;
+  $('confirm-ok').textContent = okLabel;
+  return new Promise(resolve => {
+    const done = v => { d.close(); $('confirm-ok').onclick = $('confirm-cancel').onclick = d.oncancel = null; resolve(v); };
+    $('confirm-ok').onclick = () => done(true);
+    $('confirm-cancel').onclick = () => done(false);
+    d.oncancel = e => { e.preventDefault(); done(false); };   // 폰 뒤로가기·Esc는 취소
+    d.showModal();
+  });
+}
+
 async function importBackup(e) {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file) return;
-  if (!window.confirm('백업 파일로 지금 기록과 설정을 모두 바꿉니다. 계속할까요?')) {
+  if (!(await askConfirm('백업 파일로 지금 기록과 설정을 모두 바꿉니다. 계속할까요?', '바꾸기'))) {
     setStatus('불러오기를 취소했습니다. 기존 기록은 그대로입니다.');
     return;
   }
@@ -507,18 +569,17 @@ function bind() {
   for (const r of document.querySelectorAll('input[name=method]')) r.addEventListener('change', toggleManual);
   $('survey-back').addEventListener('click', () => {
     if (qIndex > 0) { qIndex--; renderQuestion(); }
-    else if (checkupMode) { checkupMode = false; show('main'); }
-    else { fillSetup(store.getProfile()); show('setup'); }
+    else back(checkupMode ? 'main' : 'setup');
   });
   $('result-accept').addEventListener('click', acceptResult);
-  $('result-retry').addEventListener('click', () => { qIndex = 0; renderQuestion(); show('survey'); });
+  $('result-retry').addEventListener('click', () => { qIndex = 0; back('survey'); });
   $('countdown').addEventListener('click', cycleFormat);
   for (const b of document.querySelectorAll('.formats button')) b.addEventListener('click', () => setFormat(b.dataset.format));
   $('today-form').addEventListener('submit', onTodaySubmit);
   $('today-text').addEventListener('input', e => { $('today-count').textContent = `${e.target.value.length} / ${MAX_JOURNAL}`; $('today-status').textContent = ''; });
   $('open-journal').addEventListener('click', () => { renderJournal(); show('journal'); });
   $('open-settings').addEventListener('click', () => { renderSettings(); show('settings'); });
-  for (const b of document.querySelectorAll('[data-go]')) b.addEventListener('click', () => show(b.dataset.go));
+  for (const b of document.querySelectorAll('[data-go]')) b.addEventListener('click', home);
   $('edit-profile').addEventListener('click', () => { fillSetup(store.getProfile()); show('setup'); });
   $('export-backup').addEventListener('click', exportBackup);
   $('import-backup').addEventListener('change', importBackup);
@@ -528,7 +589,8 @@ function bind() {
 }
 
 bind();
-show(store.getProfile() ? 'main' : 'setup');
+window.history.replaceState({ id: 'root', d: 0 }, '');
+render(rootId(), '');
 loadQuotes();
 
 if ('serviceWorker' in navigator) {

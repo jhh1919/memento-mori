@@ -213,8 +213,9 @@ try {
   await step('백업 불러오기는 확인을 거절하면 기존 기록을 지킨다', async () => {
     const before = await page.evaluate(() => localStorage.getItem('mm:journal'));
     await page.click('#open-settings');
-    page.once('dialog', d => d.dismiss());
     await page.setInputFiles('#import-backup', { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'memento-mori', version: 1, profile: null, journal: [], settings: {} })) });
+    await page.locator('#confirm-dialog').waitFor({ state: 'visible' });   // 5. 앱 디자인의 확인 창
+    await page.click('#confirm-cancel');
     await page.waitForTimeout(300);
     assert.equal(await page.evaluate(() => localStorage.getItem('mm:journal')), before);
     assert.match(await page.textContent('#settings-status'), /취소/);
@@ -280,7 +281,8 @@ try {
     assert.match(await p4.textContent('#result .breakdown caption'), /평균/, '4. 평균 대비 설명');
     await p4.click('#result-accept');
     await p4.locator('#main').waitFor({ state: 'visible' });
-    // 1. 주인공은 원 안의 카운트다운 하나
+    // 1. 주인공은 원 안의 카운트다운 하나 (화면 전환 0.22초가 끝난 뒤 잰다)
+    await p4.waitForFunction(() => document.getAnimations().every(a => a.playState !== 'running'));
     const box = await p4.$eval('.dial', e => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; });
     for (const f of ['dhms', 'ymdhms', 'sec']) {
       await p4.click(`.formats [data-format=${f}]`);
@@ -322,8 +324,71 @@ try {
     // 12. 생활습관 점검에서 지난 답은 흰 바탕
     await p4.click('#start-checkup');
     const bg = await p4.$eval('#survey .option[aria-pressed=true]', e => getComputedStyle(e).backgroundColor);
-    assert.equal(bg, 'rgb(255, 255, 255)', '12. 고른 답 표시');
+    assert.equal(bg, 'rgb(255, 182, 96)', '12. 고른 답 표시 (새벽빛)');
     await c4.close();
+  });
+
+  await step('apple-design 보완 7개와 새벽 색', async () => {
+    const c5 = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul', locale: 'ko-KR', serviceWorkers: 'block' });
+    const p5 = await c5.newPage();
+    p5.setDefaultTimeout(5000);
+    p5.on('pageerror', e => errors.push(e.message));
+    await p5.goto(URL_);
+    await p5.fill('input[name=name]', '디보트');
+    await p5.fill('input[name=birthDate]', '1979-11-24');
+    await p5.check('input[name=sex][value=M]');
+    await p5.check('input[name=method][value=manual]');
+    await p5.click('#setup button[type=submit]');
+    await p5.locator('#main').waitFor({ state: 'visible' });
+    // 색: 새벽 남색 바탕, 남은 삶은 새벽빛, 지나간 삶은 재색
+    assert.equal(await p5.$eval('body', e => getComputedStyle(e).backgroundColor), 'rgb(27, 38, 66)', '바탕색');
+    assert.equal(await p5.$eval('.ring-rest', e => getComputedStyle(e).stroke), 'rgb(255, 182, 96)', '남은 삶 = 새벽빛');
+    assert.equal(await p5.$eval('.ring-lived', e => getComputedStyle(e).stroke), 'rgb(74, 87, 122)', '지나간 삶 = 재색');
+    assert.equal(await p5.$eval('#today-form .primary', e => getComputedStyle(e).backgroundColor), 'rgb(255, 182, 96)', '주 버튼');
+    // 1. 폰 뒤로가기는 이전 화면으로
+    await p5.click('#open-settings');
+    await p5.locator('#settings').waitFor({ state: 'visible' });
+    assert.ok((await p5.$eval('#settings', e => getComputedStyle(e).animationName)).includes('enter'), '3. 들어오는 전환');
+    await p5.click('#start-checkup');
+    await p5.locator('#survey').waitFor({ state: 'visible' });
+    await p5.goBack();
+    await p5.locator('#settings').waitFor({ state: 'visible' });
+    await p5.goBack();
+    await p5.locator('#main').waitFor({ state: 'visible' });
+    assert.ok((await p5.$eval('#main', e => getComputedStyle(e).animationName)).includes('back'), '3. 돌아오는 방향');
+    await p5.click('#open-journal');
+    await p5.locator('#journal').waitFor({ state: 'visible' });
+    await p5.goBack();
+    await p5.locator('#main').waitFor({ state: 'visible' });
+    // 화면 안 "돌아가기" 뒤에도 이동 기록이 쌓이지 않는다
+    await p5.click('#open-settings');
+    await p5.click('#settings [data-go=main]');
+    await p5.locator('#main').waitFor({ state: 'visible' });
+    assert.equal(await p5.evaluate(() => window.history.state?.d ?? 0), 0, '1. 메인은 맨 처음 자리');
+    // 2. 누르는 순간 반응
+    const fmt = p5.locator('.formats button').nth(1);
+    const b = await fmt.boundingBox();
+    await p5.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await p5.mouse.down();
+    await p5.waitForTimeout(150);
+    const pressed = await fmt.evaluate(e => getComputedStyle(e).transform);
+    await p5.mouse.up();
+    assert.notEqual(pressed, 'none', '2. 눌림 효과');
+    // 4. 저장하면 버튼이 저장됨으로
+    await p5.fill('#today-text', '테스트');
+    await p5.click('#today-form button[type=submit]');
+    assert.match(await p5.textContent('#today-form button[type=submit]'), /저장됨/, '4. 저장 표시');
+    // 6. 작은 글씨 자간
+    assert.ok(parseFloat(await p5.$eval('.facts dt', e => getComputedStyle(e).letterSpacing)) > 0, '6. 작은 글씨 자간');
+    // 7. 고대비 설정
+    const normal = await p5.$eval('.formats', e => getComputedStyle(e).borderTopColor);
+    await p5.emulateMedia({ contrast: 'more' });
+    assert.notEqual(await p5.$eval('.formats', e => getComputedStyle(e).borderTopColor), normal, '7. 고대비 선');
+    // 3. 움직임 줄이기에서는 미끄러지지 않고 나타나기만
+    await p5.emulateMedia({ contrast: 'no-preference', reducedMotion: 'reduce' });
+    await p5.click('#open-settings');
+    assert.equal(await p5.$eval('#settings', e => getComputedStyle(e).animationName), 'fade-in', '3. 움직임 줄이기');
+    await c5.close();
   });
 
   await step('페이지 오류 없음', async () => {

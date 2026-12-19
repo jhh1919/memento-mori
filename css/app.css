@@ -4,13 +4,21 @@
 @font-face { font-family: "Pretendard"; font-weight: 400; font-style: normal; font-display: swap; src: url("../fonts/Pretendard-Regular.subset.woff2") format("woff2"); }
 @font-face { font-family: "Pretendard"; font-weight: 600; font-style: normal; font-display: swap; src: url("../fonts/Pretendard-SemiBold.subset.woff2") format("woff2"); }
 
-/* 흑백 4단계만 쓴다. 다른 색은 넣지 않는다. */
+/* 색: 새벽 5시의 하늘. 남색 바탕 위에 "남은 삶"만 새벽빛(주황)으로 밝힌다.
+   새벽빛은 남은 시간·지금 할 일(주 버튼, 고른 답)에만 쓰고, 지나간 삶은 재색으로 가라앉힌다.
+   대비: 본문 13.4:1, 회색 글씨 7.0:1, 새벽빛 8.6:1 (모두 4.5:1 이상). */
 :root {
-  --black: #000;
-  --white: #fff;
-  --gray: #8a8a8a;
-  --line: #3a3a3a;
-  --fill: #1a1a1a;
+  --bg: #1B2642;       /* 새벽 하늘 */
+  --surface: #25324F;  /* 입력칸·고른 형식 */
+  --ink: #F4F2EE;      /* 글씨 */
+  --muted: #A7B1C8;    /* 보조 글씨 */
+  --line: #36446A;     /* 선 */
+  --ash: #4A577A;      /* 지나간 삶 */
+  --dawn: #FFB660;     /* 새벽빛: 남은 삶·주 행동 */
+  --black: var(--bg);
+  --white: var(--ink);
+  --gray: var(--muted);
+  --fill: var(--surface);
   --sans: "Pretendard", system-ui, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   --serif: var(--sans);
   color-scheme: dark;
@@ -32,7 +40,7 @@ main {
 }
 [hidden] { display: none !important; }
 a { color: inherit; text-underline-offset: 0.2em; text-decoration-color: var(--gray); }
-:focus-visible { outline: 1px solid var(--white); outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--dawn); outline-offset: 3px; }
 button, a, label, textarea, input { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 
@@ -65,7 +73,7 @@ input[type=radio] { accent-color: var(--white); width: 1.1rem; height: 1.1rem; m
 
 .primary {
   display: block; width: 100%;
-  background: var(--white); color: var(--black);
+  background: var(--dawn); color: var(--bg);
   padding: 0.95rem 1rem; font-weight: 600; border-radius: 2px;
 }
 .primary.small { display: inline-block; width: auto; padding: 0.55rem 1.25rem; }
@@ -79,7 +87,7 @@ input[type=radio] { accent-color: var(--white); width: 1.1rem; height: 1.1rem; m
 .option {
   text-align: left; padding: 0.9rem 1rem; border: 1px solid var(--line); border-radius: 2px;
 }
-.option[aria-pressed=true] { border-color: var(--white); background: var(--white); color: var(--black); font-weight: 600; }
+.option[aria-pressed=true] { border-color: var(--dawn); background: var(--dawn); color: var(--bg); font-weight: 600; }
 .option.unknown { color: var(--gray); border-style: dashed; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }
 
@@ -103,12 +111,12 @@ body { overflow-x: hidden; }
 .dial { position: relative; width: min(20rem, 86vw); aspect-ratio: 1; margin: 1.25rem auto 1rem; }
 .dial svg { display: block; width: 100%; transform: rotate(-90deg); }
 .dial circle { fill: none; stroke-width: 1.5; }
-.ring-rest { stroke: var(--line); }
-.ring-lived { stroke: var(--white); stroke-width: 3; stroke-linecap: butt; }
+.ring-rest { stroke: var(--dawn); stroke-width: 3; }          /* 남은 삶: 새벽빛 */
+.ring-lived { stroke: var(--ash); stroke-width: 3; stroke-linecap: butt; }   /* 지나간 삶: 재색으로 덮는다 */
 .dial-inner { position: absolute; inset: 12%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
 
 .countdown { display: block; width: 100%; font-variant-numeric: tabular-nums; }
-.countdown .label { display: block; color: var(--gray); font-size: 0.875rem; margin-bottom: 0.25rem; }
+.countdown .label { display: block; color: var(--dawn); font-size: 0.875rem; margin-bottom: 0.25rem; }
 .countdown .line { display: flex; justify-content: center; align-items: baseline; white-space: nowrap; }
 .countdown .num { font-weight: 200; font-size: clamp(2.5rem, 13vw, 3.5rem); line-height: 1.1; letter-spacing: -0.03em; }
 .countdown .unit { font-size: 1rem; color: var(--gray); margin: 0 0.3rem 0 0.15rem; }
@@ -123,7 +131,7 @@ body { overflow-x: hidden; }
 .formats { display: flex; width: fit-content; margin: 0 auto 1.5rem; border: 1px solid var(--line); border-radius: 2px; }
 .formats button { min-height: 44px; padding: 0 0.875rem; color: var(--gray); font-size: 0.875rem; }
 .formats button + button { border-left: 1px solid var(--line); }
-.formats button[aria-pressed=true] { color: var(--white); background: var(--fill); font-weight: 600; }
+.formats button[aria-pressed=true] { color: var(--dawn); background: var(--surface); font-weight: 600; }
 
 .facts { display: grid; grid-template-columns: 1fr 1fr; margin: 0 0 2rem; }
 .facts div { text-align: center; }
@@ -165,17 +173,17 @@ body { overflow-x: hidden; }
 }
 
 @media (hover: hover) {
-  .primary:hover { background: #d9d9d9; }
+  .primary:hover { background: #FFC47F; }
   .option:hover, .menu button:hover, .filebtn:hover { border-color: var(--gray); color: var(--white); }
   .text:hover, .icon:hover, a:hover { color: var(--white); text-decoration-color: var(--white); }
   .formats button:hover { color: var(--white); }
 }
-.primary:active { background: #bdbdbd; }
+.primary:active { background: #E9A24F; }
 
 /* 생활습관 점검 */
-.banner { border: 1px solid var(--line); padding: 0.875rem 1rem; margin: 0 0 1.5rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.banner { border: 1px solid var(--dawn); padding: 0.875rem 1rem; margin: 0 0 1.5rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .banner p { margin: 0; font-size: 0.9375rem; }
-.banner button { white-space: nowrap; color: var(--white); margin: 0; min-height: 44px; }
+.banner button { white-space: nowrap; color: var(--dawn); margin: 0; min-height: 44px; }
 .banner button::after { content: "›"; font-size: 1.375rem; line-height: 1; margin-top: -0.125rem; }
 .compare { border-bottom: 1px solid var(--line); padding: 0 0 1.25rem; margin: 0 0 1.5rem; }
 .compare .delta { font: 300 1.75rem/1.3 var(--sans); font-variant-numeric: tabular-nums; margin: 0 0 0.75rem; }
@@ -188,9 +196,47 @@ body { overflow-x: hidden; }
 .trend figcaption { font-size: 0.875rem; font-weight: 600; margin: 0 0 0.25rem; }
 .trend svg { width: 100%; height: auto; display: block; margin-top: 0.75rem; overflow: visible; }
 .trend .axis { stroke: var(--line); stroke-width: 1; }
-.trend .line { fill: none; stroke: var(--white); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.trend .dot { fill: var(--white); stroke: var(--black); stroke-width: 2; }
+.trend .line { fill: none; stroke: var(--dawn); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.trend .dot { fill: var(--dawn); stroke: var(--black); stroke-width: 2; }
 .trend .hit { fill: transparent; }
 .trend text { fill: var(--gray); font: 400 12px var(--sans); font-variant-numeric: tabular-nums; }
 .trend text.value { fill: var(--white); font-size: 14px; font-weight: 600; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.breakdown td.up, .compare dd.up { color: var(--dawn); }
+
+/* 누르는 순간 바로 반응 (손을 뗄 때가 아니라) */
+.option, .menu button, .filebtn, .formats button, .text, .icon, .countdown, .banner button, .primary, #confirm-dialog button {
+  transition: transform 100ms ease-out, background-color 100ms ease-out;
+}
+.formats button:active, .text:active, .icon:active, .banner button:active { transform: scale(0.96); }
+.option:active, .primary:active, .countdown:active { transform: scale(0.98); }
+.menu button:active, .filebtn:active { background: var(--surface); }
+.primary.done { background: var(--ink); color: var(--bg); }
+
+/* 화면 전환: 들어갈 땐 오른쪽에서, 돌아올 땐 왼쪽에서. 0.22초 */
+@keyframes enter { from { opacity: 0; transform: translateX(24px); } }
+@keyframes enter-back { from { opacity: 0; transform: translateX(-24px); } }
+@keyframes fade-in { from { opacity: 0; } }
+main > section.enter { animation: enter 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+main > section.back { animation: enter-back 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+@media (prefers-reduced-motion: reduce) {
+  main > section.enter, main > section.back { animation: fade-in 160ms ease; }
+  .option, .menu button, .filebtn, .formats button, .text, .icon, .countdown, .banner button, .primary { transition: none; }
+}
+
+/* 작은 글씨는 자간을 조금 넓혀 읽기 쉽게 (큰 숫자는 위에서 좁혔다) */
+.hint, .step, .note, .disclaimer, .facts dt, .pct-label, .countdown .label, .countdown .unit, .quote footer,
+.today label, .entries .meta, .formats button, .breakdown small, .breakdown caption, .sources, .field { letter-spacing: 0.01em; }
+
+/* 확인 창 */
+#confirm-dialog { background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 2px; padding: 1.5rem; width: min(22rem, calc(100% - 3rem)); }
+#confirm-dialog::backdrop { background: rgba(10, 15, 28, 0.7); }
+#confirm-dialog p { margin: 0 0 1.25rem; }
+.dialog-bar { display: flex; justify-content: flex-end; align-items: center; gap: 1.25rem; }
+.dialog-bar .text { margin: 0; }
+
+/* 폰에서 "대비 높이기"를 켜면 선과 보조 글씨를 더 밝게 */
+@media (prefers-contrast: more) {
+  :root { --line: #8391B4; --ash: #8391B4; --muted: #D3D9E6; }
+}
