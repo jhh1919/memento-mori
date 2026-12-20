@@ -39,3 +39,15 @@ test('명언 목록 검증 통과 (50개 이상)', () => {
   const out = execFileSync('node', ['scripts/validate-quotes.mjs'], { encoding: 'utf8' });
   assert.match(out, /OK/);
 });
+
+test('명언 줄바꿈: 원문 보존·줄 길이·핵심 범위', async () => {
+  const { readFileSync } = await import('node:fs');
+  const list = JSON.parse(readFileSync(new URL('../data/quotes.json', import.meta.url), 'utf8'));
+  const norm = s => s.replace(/\s+/g, ' ').trim();
+  for (const [i, q] of list.entries()) {
+    assert.ok(Array.isArray(q.lines) && q.lines.length > 0, `${i}: lines 없음`);
+    assert.equal(norm(q.lines.join(' ')), norm(q.ko), `${i}: 원문과 다름`);
+    for (const l of q.lines) assert.ok([...l].length <= 18, `${i}: 줄이 너무 김 "${l}"`);
+    assert.ok(Array.isArray(q.key) && q.key[0] >= 0 && q.key[0] < q.key[1] && q.key[1] <= q.lines.length, `${i}: key 범위`);
+  }
+});
