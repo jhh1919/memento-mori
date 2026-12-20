@@ -67,8 +67,20 @@ try {
     }
   });
 
-  await step('살아온 비율과 명언이 보인다', async () => {
-    assert.match(await page.textContent('#pct'), /^\d+(\.\d)?%$/);
+  await step('주 단위 지도·남은 횟수·오늘의 한 문장이 보인다', async () => {
+    await page.waitForFunction(() => document.querySelector('#life-grid')?.dataset.done === '1');
+    assert.match(await page.getAttribute('#life-grid', 'aria-label'), /지나간 주 [\d,]+.*전체 [\d,]+/);
+    assert.match(await page.textContent('#grid-caption'), /^한 칸이 한 주입니다\. 지나간 주 [\d,]+ \/ 전체 [\d,]+ \(\d+(\.\d)?%\)$/);
+    assert.match(await page.textContent('#count-line'), /이제 [\d,]+번 남았습니다\.$/);
+    const w = await page.$eval('#life-grid', e => e.getBoundingClientRect().right);
+    assert.ok(w <= await page.evaluate(() => window.innerWidth), '지도가 화면 밖으로');
+    assert.ok(await page.locator('#quote-text .qline').count() >= 2, '명언 줄');
+    assert.ok(await page.locator('#quote-text .qline.key').count() >= 1, '핵심 줄');
+    assert.equal(await page.$eval('#quote-text .qline.key', e => getComputedStyle(e).color), 'rgb(244, 242, 238)');
+    const soft = await page.$$eval('#quote-text .qline:not(.key)', els => els.map(e => getComputedStyle(e).color));
+    for (const c of soft) assert.equal(c, 'rgb(167, 177, 200)');
+    assert.equal((await page.textContent('.today label')).trim(), '오늘, 무엇을 미루지 않겠습니까?');
+    for (const sel of ['.dial', '#ring-lived', '.facts', '#pct']) assert.equal(await page.locator(sel).count(), 0, '없어야 할 것 ' + sel);
     assert.ok((await page.textContent('#quote-text')).length > 3);
     assert.match(await page.getAttribute('#quote-source', 'href'), /^https:\/\//);
   });
@@ -283,29 +295,28 @@ try {
     await p4.locator('#main').waitFor({ state: 'visible' });
     // 1. 주인공은 원 안의 카운트다운 하나 (화면 전환 0.22초가 끝난 뒤 잰다)
     await p4.waitForFunction(() => document.getAnimations().every(a => a.playState !== 'running'));
-    const box = await p4.$eval('.dial', e => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; });
+    const box = await p4.evaluate(() => ({ l: 0, r: window.innerWidth, t: -1e9, b: 1e9 }));
     for (const f of ['dhms', 'ymdhms', 'sec']) {
       await p4.click(`.formats [data-format=${f}]`);
       assert.equal(await p4.getAttribute('#countdown', 'data-format'), f, '7. 형식 버튼');
       assert.equal(await p4.getAttribute(`.formats [data-format=${f}]`, 'aria-pressed'), 'true', '7. 고른 형식 표시');
       const out = await p4.$$eval('#countdown .num, #countdown .unit', (els, b) => els.filter(e => { const r = e.getBoundingClientRect(); return r.left < b.l || r.right > b.r || r.top < b.t || r.bottom > b.b; }).length, box);
-      assert.equal(out, 0, '1. 원 밖으로 나간 숫자 (' + f + ')');
+      assert.equal(out, 0, '1. 화면 밖으로 나간 숫자 (' + f + ')');
     }
     const big = await p4.$eval('#countdown .num', e => parseFloat(getComputedStyle(e).fontSize));
-    const pct = await p4.$eval('#pct', e => parseFloat(getComputedStyle(e).fontSize));
-    assert.ok(big > pct * 1.5, `1. 카운트다운(${big}px)이 %(${pct}px)보다 확실히 커야`);
+    const cap = await p4.$eval('#grid-caption', e => parseFloat(getComputedStyle(e).fontSize));
+    assert.ok(big > cap * 2, `1. 카운트다운(${big}px)이 설명(${cap}px)보다 확실히 커야`);
     // 2. 중복 제거: 인사말에 "남은 시간" 없음, 남은 날 칸 대신 나이·기대수명
     assert.doesNotMatch(await p4.textContent('#greeting'), /남은 시간/, '2. 인사말 중복');
     assert.equal(await p4.locator('#days-left').count(), 0, '2. 남은 날 중복 칸');
-    assert.match(await p4.textContent('#age-now'), /^\d+\.\d세$/);
-    assert.match(await p4.textContent('#lifespan-years'), /^\d+\.\d세$/);
+    assert.equal(await p4.locator('.facts').count(), 0, '나이·기대수명 칸은 지도로 대체');
     // 5. 누르는 곳 44px 이상
     for (const sel of ['#open-settings', '#open-journal', '.formats button']) {
       const h = await p4.$eval(sel, e => e.getBoundingClientRect().height);
       assert.ok(h >= 44, `5. ${sel} 높이 ${h}`);
     }
     // 6. 설명 글씨 14px 이상
-    for (const sel of ['.pct-label', '.facts dt', '.quote footer', '.today label', '.countdown .label']) {
+    for (const sel of ['#grid-caption', '#count-line', '.quote footer', '.today label', '.countdown .label']) {
       const fs = await p4.$eval(sel, e => parseFloat(getComputedStyle(e).fontSize));
       assert.ok(fs >= 14, `6. ${sel} ${fs}px`);
     }
@@ -342,8 +353,15 @@ try {
     await p5.locator('#main').waitFor({ state: 'visible' });
     // 색: 새벽 남색 바탕, 남은 삶은 새벽빛, 지나간 삶은 재색
     assert.equal(await p5.$eval('body', e => getComputedStyle(e).backgroundColor), 'rgb(27, 38, 66)', '바탕색');
-    assert.equal(await p5.$eval('.ring-rest', e => getComputedStyle(e).stroke), 'rgb(255, 182, 96)', '남은 삶 = 새벽빛');
-    assert.equal(await p5.$eval('.ring-lived', e => getComputedStyle(e).stroke), 'rgb(74, 87, 122)', '지나간 삶 = 재색');
+    await p5.waitForFunction(() => document.querySelector('#life-grid')?.dataset.done === '1');
+    const px = await p5.evaluate(() => {
+      const c = document.querySelector('#life-grid'), x = c.getContext('2d'), r = devicePixelRatio, cell = +c.dataset.cell, gap = +c.dataset.gap, total = +c.dataset.total;
+      const at = i => { const col = i % 52, row = Math.floor(i / 52); return [...x.getImageData(Math.round((col * (cell + gap) + cell / 2) * r), Math.round((row * (cell + gap) + cell / 2) * r), 1, 1).data].slice(0, 3); };
+      return { lived: at(0), left: at(total - 1), now: at(+c.dataset.current) };
+    });
+    assert.deepEqual(px.left, [255, 182, 96], '남은 주 = 새벽빛');
+    assert.ok(px.lived[0] < 90 && px.lived[2] > px.lived[0], '지나간 주 = 재색 ' + px.lived);
+    assert.deepEqual(px.now, [255, 255, 255], '이번 주 = 흰 칸');
     assert.equal(await p5.$eval('#today-form .primary', e => getComputedStyle(e).backgroundColor), 'rgb(255, 182, 96)', '주 버튼');
     // 1. 폰 뒤로가기는 이전 화면으로
     await p5.click('#open-settings');
@@ -379,7 +397,7 @@ try {
     await p5.click('#today-form button[type=submit]');
     assert.match(await p5.textContent('#today-form button[type=submit]'), /저장됨/, '4. 저장 표시');
     // 6. 작은 글씨 자간
-    assert.ok(parseFloat(await p5.$eval('.facts dt', e => getComputedStyle(e).letterSpacing)) > 0, '6. 작은 글씨 자간');
+    assert.ok(parseFloat(await p5.$eval('#grid-caption', e => getComputedStyle(e).letterSpacing)) > 0, '6. 작은 글씨 자간');
     // 7. 고대비 설정
     const normal = await p5.$eval('.formats', e => getComputedStyle(e).borderTopColor);
     await p5.emulateMedia({ contrast: 'more' });
@@ -389,6 +407,37 @@ try {
     await p5.click('#open-settings');
     assert.equal(await p5.$eval('#settings', e => getComputedStyle(e).animationName), 'fade-in', '3. 움직임 줄이기');
     await c5.close();
+  });
+
+  await step('지도 차오름은 하루 첫 화면에서만, 지난 사람은 덤 문장', async () => {
+    const c6 = await browser.newContext({ viewport: { width: 360, height: 740 } });
+    const p6 = await c6.newPage();
+    p6.on('pageerror', e => errors.push(e.message));
+    await p6.goto(URL_);
+    await p6.fill('input[name=name]', '디보트');
+    await p6.fill('input[name=birthDate]', '1979-11-24');
+    await p6.check('input[name=sex][value=M]');
+    await p6.check('input[name=method][value=manual]');
+    await p6.click('#setup button[type=submit]');
+    await p6.locator('#main').waitFor({ state: 'visible' });
+    assert.equal(await p6.evaluate(() => document.documentElement.dataset.gridAnim), 'play', '첫 화면은 차오름');
+    await p6.reload();
+    await p6.locator('#main').waitFor({ state: 'visible' });
+    assert.equal(await p6.evaluate(() => document.documentElement.dataset.gridAnim), 'skip', '같은 날 다시 열면 바로');
+    // 백그라운드에 있던 앱을 다음 날 다시 열면(날짜가 바뀐 tick) 그날 첫 차오름이 나온다
+    await p6.evaluate(() => {
+      const s = JSON.parse(localStorage.getItem('mm:settings') || '{}'); s.gridAnimDay = '2000-01-01'; localStorage.setItem('mm:settings', JSON.stringify(s));
+      document.querySelector('#countdown').dataset.day = '2000-01-01';
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    assert.equal(await p6.evaluate(() => document.documentElement.dataset.gridAnim), 'play', '다음 날 다시 열면 차오름');
+    const over = await p6.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    assert.equal(over, false, '작은 폰 가로 넘침');
+    await p6.evaluate(() => { const p = JSON.parse(localStorage.getItem('mm:profile')); p.endDateISO = '2001-01-01T00:00:00.000Z'; localStorage.setItem('mm:profile', JSON.stringify(p)); });
+    await p6.reload();
+    await p6.locator('#main').waitFor({ state: 'visible' });
+    assert.equal((await p6.textContent('#count-line')).trim(), '오늘도 덤으로 받은 하루입니다.');
+    await c6.close();
   });
 
   await step('페이지 오류 없음', async () => {

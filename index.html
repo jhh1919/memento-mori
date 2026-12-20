@@ -87,15 +87,8 @@
     <button class="text" type="button" id="checkup-banner-btn"></button>
   </div>
 
-  <div class="dial">
-    <svg viewBox="0 0 240 240" aria-hidden="true">
-      <circle class="ring-rest" cx="120" cy="120" r="116"/>
-      <circle class="ring-lived" id="ring-lived" cx="120" cy="120" r="116"/>
-    </svg>
-    <div class="dial-inner">
-      <button class="countdown" type="button" id="countdown" aria-live="off" title="눌러서 표시 방식 바꾸기"></button>
-      <p class="lived"><span class="pct-label">지나간 삶</span> <span class="pct" id="pct"></span></p>
-    </div>
+  <div class="hero">
+    <button class="countdown" type="button" id="countdown" aria-live="off" title="눌러서 표시 방식 바꾸기"></button>
   </div>
 
   <div class="formats" role="group" aria-label="남은 시간 표시 방식">
@@ -104,18 +97,20 @@
     <button type="button" data-format="sec">초 단위</button>
   </div>
 
-  <dl class="facts">
-    <div><dt>지금 나이</dt><dd id="age-now"></dd></div>
-    <div><dt>기대수명</dt><dd id="lifespan-years"></dd></div>
-  </dl>
+  <figure class="life">
+    <canvas id="life-grid" role="img"></canvas>
+    <figcaption id="grid-caption"></figcaption>
+  </figure>
+  <p class="count-line" id="count-line"></p>
 
   <blockquote class="quote" id="quote">
+    <p class="qlabel">오늘의 한 문장</p>
     <p id="quote-text"></p>
     <footer><span id="quote-author"></span><br><a id="quote-source" target="_blank" rel="noopener"></a></footer>
   </blockquote>
 
   <form class="today" id="today-form">
-    <label for="today-text">오늘의 생각</label>
+    <label for="today-text">오늘, 무엇을 미루지 않겠습니까?</label>
     <textarea id="today-text" maxlength="300" rows="3" placeholder="오늘 하루를 어떻게 쓸지, 한 줄이면 됩니다."></textarea>
     <div class="today-bar">
       <span class="hint" id="today-count">0 / 300</span>

@@ -3,6 +3,7 @@ import { endDateFromLifespan, remaining, formatDHMS, formatYMDHMS, formatSeconds
 import { QUESTIONS, FACTORS, estimate } from './survey.js';
 import { createStore, todayKST, MAX_JOURNAL } from './store.js';
 import { quoteIndexForDate } from './quotes.js';
+import { weeksGrid, dailyCount } from './counts.js';
 import { LIFETABLE_SOURCE } from './lifetable.js';
 import { history, lastCheckup, isCheckupDue, nextCheckupDate, compareCheckup } from './checkup.js';
 
@@ -305,8 +306,73 @@ function startClock() {
   renderQuote();
   renderToday();
   tick();
+  renderLife(p, new Date(), true);
   timer = setInterval(tick, 1000);
 }
+
+/* ---------- 주 단위 지도와 남은 횟수 ---------- */
+
+const GRID = { cols: 52, gap: 1.6, bg: '#1B2642', ash: 'rgba(74, 87, 122, 0.6)', dawn: '#FFB660', now: '#FFFFFF' };
+let gridFrame = 0;
+
+// 하루 첫 화면에서만 지나간 주가 위에서부터 차오른다. 움직임 줄이기면 바로 그린다.
+function renderLife(p, now, maybeAnimate) {
+  const birth = new Date(p.birthISO), end = new Date(p.endDateISO);
+  const g = weeksGrid(birth, end, now);
+  const pct = percentLived(birth, end, now);
+  $('grid-caption').textContent = `한 칸이 한 주입니다. 지나간 주 ${nf.format(g.lived)} / 전체 ${nf.format(g.total)} (${pct}%)`;
+  const c = dailyCount(now, birth, end);
+  const line = $('count-line');
+  line.textContent = c.text;
+  if (c.n !== null) line.innerHTML = c.text.replace(`${nf.format(c.n)}번`, `<b>${nf.format(c.n)}번</b>`);
+
+  const canvas = $('life-grid');
+  canvas.setAttribute('aria-label', `주 단위 인생 지도. 지나간 주 ${nf.format(g.lived)}주, 남은 주 ${nf.format(g.total - g.lived)}주, 전체 ${nf.format(g.total)}주.`);
+  const W = canvas.parentElement.clientWidth;
+  if (!W) return;
+  const today = todayKST(now);
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const play = maybeAnimate && !reduce && store.getSetting('gridAnimDay', '') !== today;
+  if (maybeAnimate) { document.documentElement.dataset.gridAnim = play ? 'play' : 'skip'; store.setSetting('gridAnimDay', today); }
+  const cell = (W - (GRID.cols - 1) * GRID.gap) / GRID.cols, pitch = cell + GRID.gap;
+  const rows = Math.ceil(g.total / GRID.cols), H = rows * pitch - GRID.gap, r = window.devicePixelRatio || 1;
+  canvas.width = Math.round(W * r); canvas.height = Math.round(H * r); canvas.style.height = `${H}px`;
+  Object.assign(canvas.dataset, { cell: String(cell), gap: String(GRID.gap), total: String(g.total), lived: String(g.lived), current: String(g.current ?? -1), done: '0' });
+  const x = canvas.getContext('2d');
+  const draw = upto => {
+    x.setTransform(r, 0, 0, r, 0, 0);
+    x.fillStyle = GRID.bg; x.fillRect(0, 0, W, H);
+    for (let i = 0; i < g.total; i++) {
+      const px = (i % GRID.cols) * pitch, py = Math.floor(i / GRID.cols) * pitch;
+      x.fillStyle = i < upto ? GRID.ash : GRID.dawn;
+      x.fillRect(px, py, cell, cell);
+    }
+  };
+  const finish = () => {
+    draw(g.lived);
+    if (g.current !== null) {
+      const px = (g.current % GRID.cols) * pitch, py = Math.floor(g.current / GRID.cols) * pitch;
+      x.fillStyle = GRID.dawn; x.fillRect(px - 1.5, py - 1.5, cell + 3, cell + 3);
+      x.fillStyle = GRID.now; x.fillRect(px, py, cell, cell);
+    }
+    canvas.dataset.done = '1';
+  };
+  cancelAnimationFrame(gridFrame);
+  if (!play) return finish();
+  const t0 = performance.now(), ms = 1200;
+  const step = t => {
+    const k = Math.min(1, (t - t0) / ms), eased = 1 - Math.pow(1 - k, 3);
+    if (k >= 1) return finish();
+    draw(Math.floor(g.lived * eased));
+    gridFrame = requestAnimationFrame(step);
+  };
+  gridFrame = requestAnimationFrame(step);
+}
+
+window.addEventListener('resize', () => {
+  const p = store.getProfile();
+  if (p && !$('main').hidden) renderLife(p, new Date(), false);
+});
 
 function renderBanner(p) {
   const box = $('checkup-banner'), text = $('checkup-banner-text'), btn = $('checkup-banner-btn');
@@ -329,6 +395,7 @@ function renderBanner(p) {
 }
 
 function stopClock() {
+  cancelAnimationFrame(gridFrame);
   if (timer) clearInterval(timer);
   timer = null;
 }
@@ -368,16 +435,13 @@ function tick() {
   el.innerHTML = `<span class="label">${label}</span><span class="parts">${html}</span>`;
   el.setAttribute('aria-label', `${label} ${el.textContent.replace(label, '')}. 눌러서 표시 방식 바꾸기`);
 
-  const pct = percentLived(birth, end, now);
-  $('pct').textContent = `${pct}%`;
-  const c = 2 * Math.PI * 116;
-  const ring = $('ring-lived');
-  ring.style.strokeDasharray = `${c}`;
-  ring.style.strokeDashoffset = `${c * (1 - pct / 100)}`;
-  $('age-now').textContent = `${((now - birth) / (365.2425 * DAY)).toFixed(1)}세`;
-  $('lifespan-years').textContent = `${p.lifespanYears.toFixed(1)}세`;
-
-  if (el.dataset.day !== todayKST(now)) { el.dataset.day = todayKST(now); renderQuote(); renderToday(); $('today-status').textContent = ''; }
+  if (el.dataset.day !== todayKST(now)) {
+    const first = !el.dataset.day;
+    el.dataset.day = todayKST(now); renderQuote(); renderToday(); $('today-status').textContent = '';
+    if (!first) renderLife(p, now, true);
+  } else if ($('life-grid').dataset.done === '1' && String(weeksGrid(new Date(p.birthISO), new Date(p.endDateISO), now).lived) !== $('life-grid').dataset.lived) {
+    renderLife(p, now, false);
+  }
 }
 
 function setFormat(f) { store.setSetting('format', f); tick(); }
@@ -400,7 +464,18 @@ async function loadQuotes() {
 function renderQuote() {
   if (!quotes.length) return;
   const q = quotes[quoteIndexForDate(todayKST(new Date()), quotes.length)];
-  $('quote-text').textContent = q.ko;
+  // 줄바꿈 데이터가 원문과 어긋나면(원문만 고친 경우) 원문 한 덩어리로 보여준다.
+  const norm = t => String(t).replace(/\s+/g, ' ').trim();
+  const ok = Array.isArray(q.lines) && q.lines.length && norm(q.lines.join(' ')) === norm(q.ko);
+  const lines = ok ? q.lines : [q.ko];
+  const [k0, k1] = ok && Array.isArray(q.key) ? q.key : [0, lines.length];
+  const box = $('quote-text');
+  box.replaceChildren(...lines.map((t, i) => {
+    const s = document.createElement('span');
+    s.className = i >= k0 && i < k1 ? 'qline key' : 'qline';
+    s.textContent = t;
+    return s;
+  }));
   $('quote-author').textContent = q.author;
   const a = $('quote-source');
   a.textContent = q.source;
